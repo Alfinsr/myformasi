@@ -13,9 +13,17 @@ type SuggestItem = { label: string; count: number };
 type SuggestGroup = { key: string; label: string; items: SuggestItem[] };
 
 const fmtRp = (n: number | null) => n == null ? '–' : n >= 1_000_000 ? `Rp${(n / 1_000_000).toFixed(2).replace('.', ',')} jt` : `Rp${n.toLocaleString('id-ID')}`;
+// Rentang gaji seperti di versi yang disuka: Rp5,24–6,55 jt
+const fmtGajiRange = (mn: number | null, mx: number | null) => {
+  if (mn == null) return '–';
+  if (mx != null && mx !== mn && mn >= 1_000_000 && mx >= 1_000_000) {
+    return `Rp${(mn / 1_000_000).toFixed(2).replace('.', ',')}–${(mx / 1_000_000).toFixed(2).replace('.', ',')} jt`;
+  }
+  return fmtRp(mn);
+};
 const fmtDate = (s: string | null) => { if (!s) return '–'; try { return new Date(s).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return s; } };
 
-// Ikon garis (SVG) — tanpa emoji, seperti bottom nav di versi Muse.
+// Ikon garis (SVG) — tanpa emoji.
 const IcSearch = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg>);
 const IcCap = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 9l10-5 10 5-10 5L2 9z" /><path d="M6 11.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5" /><line x1="22" y1="9" x2="22" y2="15" /></svg>);
 const IcChev = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 9l5-5 5 5" /><path d="M7 15l5 5 5-5" /></svg>);
@@ -49,7 +57,7 @@ export default function Home() {
   const [gajiMin, setGajiMin] = useState(0);
   const [hanyaGaji, setHanyaGaji] = useState(false);
   const [strOnly, setStrOnly] = useState(false);
-  const [sort, setSort] = useState('gaji');
+  const [sort, setSort] = useState('kebutuhan');
   const [detail, setDetail] = useState<Formasi | null>(null);
   const [fav, setFav] = useState<string[]>([]);
   const [cmp, setCmp] = useState<Formasi[]>([]);
@@ -61,15 +69,15 @@ export default function Home() {
   const [syncMsg, setSyncMsg] = useState('');
   const [instansiList, setInstansiList] = useState<string[]>([]);
   const [provinsiList, setProvinsiList] = useState<string[]>([]);
-  const [totalJurusan, setTotalJurusan] = useState<number | null>(null);
-  const [totalLokasi, setTotalLokasi] = useState<number | null>(null);
+  const [agg, setAgg] = useState<{ peng: any[]; jenis: any[]; inst: any[]; prov: any[] }>({ peng: [], jenis: [], inst: [], prov: [] });
+  const [instSearch, setInstSearch] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const jurRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try { setFav(JSON.parse(localStorage.getItem('myformasi-fav') || '[]')); } catch {}
     fetch('/api/status').then((r) => r.json()).then(setMeta).catch(() => {});
-    fetch('/api/analitik').then((r) => r.json()).then((d) => { setAnalitik(d); setInstansiList((d.perInstansi || []).map((x: any) => x.label)); setProvinsiList((d.perProvinsi || []).map((x: any) => x.label)); setTotalJurusan(typeof d.totalJurusan === 'number' ? d.totalJurusan : null); setTotalLokasi(typeof d.totalLokasi === 'number' ? d.totalLokasi : null); }).catch(() => {});
+    fetch('/api/analitik').then((r) => r.json()).then((d) => { setAnalitik(d); setInstansiList((d.perInstansi || []).map((x: any) => x.label)); setProvinsiList((d.perProvinsi || []).map((x: any) => x.label)); setAgg({ peng: d.perPengadaan || [], jenis: d.perJenis || [], inst: d.perInstansi || [], prov: d.perProvinsi || [] }); }).catch(() => {});
     fetch('/api/linimasa').then((r) => r.json()).then((d) => setTahapan(d.tahapan || [])).catch(() => {});
   }, []);
   useEffect(() => { try { localStorage.setItem('myformasi-fav', JSON.stringify(fav)); } catch {} }, [fav]);
@@ -143,6 +151,7 @@ export default function Home() {
     setUsia(''); setGajiMin(0); setHanyaGaji(false); setStrOnly(false); setShowFavOnly(false);
   }
   const activeCount = peng.length + jenis.length + instansi.length + provinsi.length + jurusan.length + (usia ? 1 : 0) + (hanyaGaji ? 1 : 0) + (strOnly ? 1 : 0);
+  const countOf = (arr: any[], label: string) => { const x = arr.find((a) => a.label === label); return x ? x.formasi : null; };
 
   async function doSync() {
     setSyncing(true); setSyncMsg('');
@@ -156,8 +165,7 @@ export default function Home() {
   }
   function toggleCmp(f: Formasi) {
     // Functional update: satu ketukan = satu aksi, walau event datang dua kali
-    // berurutan sebelum re-render (stale closure pada `cmp` akan membuat
-    // toggle kedua membaca state lama dan membatalkan toggle pertama).
+    // berurutan sebelum re-render.
     setCmp((prev) => {
       if (prev.some((x) => x.id === f.id)) return prev.filter((x) => x.id !== f.id);
       if (prev.length >= 4) return prev;
@@ -166,40 +174,30 @@ export default function Home() {
   }
   // Label banding: bedakan formasi berjudul sama dengan lokasinya.
   const cmpLabel = (f: Formasi) => `${f.jabatan} — ${f.lokasi}`;
+  // Badge jenjang pendidikan, mis. SLTA — hanya bila singkat.
+  const eduBadge = (f: Formasi) => (f.pendidikan && f.pendidikan[0] && f.pendidikan[0].length <= 10 ? f.pendidikan[0] : null);
+  const instansiFiltered = instansiList.filter((v) => !instSearch.trim() || v.toLowerCase().includes(instSearch.trim().toLowerCase()));
 
   return (
     <div>
       <header className="topbar">
         <div className="brand"><span className="m-badge">M</span><span>My<em>FORMASI</em></span></div>
-        <span className="source-chip">Sumber: SSCASN BKN</span>
+        <span className="by-pill">by @alf.insr</span>
         <nav className="topnav" aria-label="Navigasi utama">
-          <button type="button" className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}><IcSearch /> Jelajah</button>
-          <button type="button" className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}><IcChart /> Analitik</button>
-          <button type="button" className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}><IcCal /> Linimasa</button>
-          <button type="button" className={tab === 'adu' ? 'active' : ''} onClick={() => setTab('adu')}><IcCols /> Bandingkan ({cmp.length})</button>
+          <button type="button" className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}>Jelajah</button>
+          <button type="button" className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}>Analitik</button>
+          <button type="button" className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}>Linimasa</button>
         </nav>
         <div className="top-actions">
-          <span className="data-per">Data per: {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'}</span>
-          <button className="btn small" onClick={() => { setShowFavOnly(!showFavOnly); setTab('cari'); }}>
-            <IcStar /> Simpanan ({fav.length})
+          <span className="data-per">Data per {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'} WIB</span>
+          <button type="button" className="adu-btn" onClick={() => setTab('adu')}>Adu ({cmp.length}/4)</button>
+          <button type="button" className="btn small" onClick={() => { setShowFavOnly(!showFavOnly); setTab('cari'); }}>
+            <IcStar /> {fav.length}
           </button>
-          <a className="btn primary small" href="https://sscasn.bkn.go.id/daftar-formasi/" target="_blank" rel="noreferrer">Daftar di SSCASN resmi ↗</a>
         </div>
       </header>
 
       <div className="wrap">
-        {/* Strip statistik seperti versi Muse — tanpa hero besar. */}
-        <div className="statstrip" aria-label="Ringkasan data">
-          <div><b>{meta?.sampleMode ? '–' : (meta ? meta.totalFormasi.toLocaleString('id-ID') : '…')}</b><span>FORMASI</span></div>
-          <div><b>{meta?.sampleMode ? '–' : (meta ? meta.totalKebutuhan.toLocaleString('id-ID') : '…')}</b><span>KEBUTUHAN</span></div>
-          <div><b>{meta?.sampleMode ? '–' : (totalJurusan != null ? totalJurusan.toLocaleString('id-ID') : '…')}</b><span>JURUSAN</span></div>
-          <div><b>{meta?.sampleMode ? '–' : (totalLokasi != null ? totalLokasi.toLocaleString('id-ID') : '…')}</b><span>LOKASI PENEMPATAN</span></div>
-        </div>
-        <div className="sync-row">
-          <button className="btn small" onClick={doSync} disabled={syncing}>{syncing ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}</button>
-          <span className="note">Data per: {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'} · Sumber: {meta?.datasetOrigin === 'januy-snapshot' ? 'Snapshot SSCASN BKN' : 'SSCASN BKN'} · Sync terakhir: {meta ? fmtDate(meta.importedAt) : '–'}</span>
-        </div>
-
         {syncMsg && <div className="banner">{syncMsg}</div>}
         {meta && !meta.sampleMode && meta.datasetOrigin === 'januy-snapshot' && (
           <div className="banner"><b>Dataset sementara dari snapshot terakhir yang berhasil.</b> {meta.snapshotNote || ''} Data diambil {meta.fetchedAt ? fmtDate(meta.fetchedAt) : '—'} dari SSCASN BKN — ini bukan hasil sync live terbaru, karena server BKN sedang gangguan. Tekan <b>Sinkronkan Sekarang</b> untuk mencoba sync langsung dari BKN.</div>
@@ -213,10 +211,9 @@ export default function Home() {
 
         {tab === 'cari' && (
           <>
-            <div className="search-card">
-              <span className="stamp stamp-yellow">ARSIP PENCARIAN — ISI SEKALI, SIFTING SENDIRI</span>
-              <div style={{ marginTop: 12 }}>
-                <label>KATA KUNCI</label>
+            {/* Baris atas: pencarian kiri + Jurusanku kanan, seperti versi yang disuka. */}
+            <div className="search-top">
+              <div className="search-box">
                 <div className="search-row">
                   <div className="search-input-wrap">
                     <span className="search-ic"><IcSearch /></span>
@@ -232,7 +229,6 @@ export default function Home() {
                     }} />
                     <button type="button" className="slash-key" aria-label="Fokus ke pencarian" onPointerDown={(e) => { e.preventDefault(); searchRef.current?.focus(); }} onClick={() => searchRef.current?.focus()}>/</button>
                   </div>
-                  <div className="search-hint">Contoh: &ldquo;penelaah teknis&rdquo;, &ldquo;Kementerian Kehutanan&rdquo;, &ldquo;Temanggung&rdquo;</div>
                   {saranOpen && flatSaran.length > 0 && (
                     <div className="suggest" role="listbox">
                       {saran.map((g) => (
@@ -242,8 +238,7 @@ export default function Home() {
                             const idx = flatSaran.findIndex((x) => x.group.key === g.key && x.item.label === it.label);
                             return (
                               <button key={it.label} type="button" className={idx === saranIdx ? 'active' : ''}
-                                // Pointerdown saja (tanpa onClick): pola lama double-fire —
-                                // pointerdown + click memanggil applySaran dua kali.
+                                // Pointerdown saja (tanpa onClick): pola lama double-fire.
                                 onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); applySaran(g.key, it.label); }}>
                                 <span>{g.key === 'jabatan' ? 'Cari ' : ''}{it.label}</span><span className="pill">{it.count}</span>
                               </button>
@@ -257,107 +252,133 @@ export default function Home() {
                     </div>
                   )}
                 </div>
+                <div className="search-hint">Mulai ketik — saran jabatan, instansi, jurusan, dan provinsi muncul otomatis.</div>
               </div>
 
-              <div style={{ marginTop: 14 }}>
-                <label>JURUSANKU</label>
-                <div className="search-row">
-                  <div className="jur-box">
-                    <span className="jur-ic"><IcCap /></span>
-                    <div className="jur-chips">
-                      {jurusan.map((j) => (
-                        <span key={j} className="chip">{j}<button type="button" aria-label={`Hapus ${j}`} onClick={() => setJurusan(jurusan.filter((x) => x !== j))}>×</button></span>
-                      ))}
-                      <input ref={jurRef} value={jurInput} placeholder="Tambah jurusan…" aria-label="Tambah jurusan"
-                        style={{ border: 0, flex: 1, minWidth: 140, margin: 0 }}
-                        onChange={(e) => setJurInput(e.target.value)}
-                        onFocus={() => { if (jurSaran.length) setJurOpen(true); }}
-                        onBlur={() => setTimeout(() => setJurOpen(false), 150)}
-                        onKeyDown={(e) => { if (e.key === 'Enter' && jurSaran[0]) { e.preventDefault(); const v = jurSaran[0].label; if (!jurusan.includes(v)) setJurusan([...jurusan, v]); setJurInput(''); setJurOpen(false); } }} />
-                    </div>
-                    <span className="jur-chev"><IcChev /></span>
+              <div className="jur-box-card">
+                <div className="jur-head"><IcCap /> Jurusanku</div>
+                <div className="jur-box">
+                  <div className="jur-chips">
+                    {jurusan.map((j) => (
+                      <span key={j} className="chip">{j}<button type="button" aria-label={`Hapus ${j}`} onClick={() => setJurusan(jurusan.filter((x) => x !== j))}>×</button></span>
+                    ))}
+                    <input ref={jurRef} value={jurInput} placeholder="Ketik jurusanmu, mis. S-1 Teknik Informatika" aria-label="Tambah jurusan"
+                      onChange={(e) => setJurInput(e.target.value)}
+                      onFocus={() => { if (jurSaran.length) setJurOpen(true); }}
+                      onBlur={() => setTimeout(() => setJurOpen(false), 150)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && jurSaran[0]) { e.preventDefault(); const v = jurSaran[0].label; if (!jurusan.includes(v)) setJurusan([...jurusan, v]); setJurInput(''); setJurOpen(false); } }} />
                   </div>
-                  {jurOpen && jurSaran.length > 0 && (
-                    <div className="suggest">
-                      <h4>JURUSAN</h4>
-                      {jurSaran.map((it) => (
-                        <button key={it.label} type="button"
-                          onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); if (!jurusan.includes(it.label)) setJurusan([...jurusan, it.label]); setJurInput(''); setJurOpen(false); }}>
-                          <span>{it.label}</span><span className="pill">{it.count}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <span className="jur-chev"><IcChev /></span>
                 </div>
-                <div style={{ marginTop: 8 }} className="note">Saran:
-                  {['SMK Kehutanan', 'S-1 Manajemen', 'S-1 Sistem Informasi'].map((s) => (
-                    <button key={s} type="button" className="chip suggest-chip" onClick={() => { if (!jurusan.includes(s)) setJurusan([...jurusan, s]); }}>+ {s}</button>
-                  ))}
-                </div>
+                {jurOpen && jurSaran.length > 0 && (
+                  <div className="suggest" style={{ position: 'absolute', left: 0, right: 0 }}>
+                    <h4>JURUSAN</h4>
+                    {jurSaran.map((it) => (
+                      <button key={it.label} type="button"
+                        onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); if (!jurusan.includes(it.label)) setJurusan([...jurusan, it.label]); setJurInput(''); setJurOpen(false); }}>
+                        <span>{it.label}</span><span className="pill">{it.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="jur-hint">Isi jurusanmu biar cuma formasi yang menerima jurusanmu yang tampil.</div>
               </div>
             </div>
 
-            <div className="note disclaimer">
-              <span>✦ <b>MyFORMASI</b> adalah arsip independen bikinan Alfin — bukan situs resmi BKN. Datanya bersumber dari SSCASN BKN, pendaftaran tetap hanya lewat jalur resmi.</span>
-              <div className="contact">Kontak &amp; update: <a href="https://www.instagram.com/alf.insr" target="_blank" rel="noreferrer">Instagram @alf.insr</a></div>
+            {/* Chip statistik + baris sinkron, seperti versi yang disuka. */}
+            <div className="stat-chips">
+              <span className="stat-chip"><b>{meta?.sampleMode ? '–' : (meta ? meta.totalFormasi.toLocaleString('id-ID') : '…')}</b> formasi</span>
+              <span className="stat-chip"><b>{meta?.sampleMode ? '–' : (meta ? meta.totalKebutuhan.toLocaleString('id-ID') : '…')}</b> kebutuhan</span>
+              <span className="stat-chip"><b>{meta?.sampleMode ? '–' : (meta ? meta.totalInstansi.toLocaleString('id-ID') : '…')}</b> instansi</span>
+              <span className="stat-chip">Data per {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'} WIB</span>
             </div>
-
-            <div className="shortcuts">
-              <button type="button" className={`btn small ${peng.includes('CPNS') ? 'active' : ''}`} onClick={() => toggle(peng, 'CPNS', setPeng)}>CPNS</button>
-              <button type="button" className={`btn small ${peng.includes('PPPK Guru') ? 'active' : ''}`} onClick={() => toggle(peng, 'PPPK Guru', setPeng)}>PPPK Guru</button>
-              <button type="button" className={`btn small ${peng.includes('PPPK Teknis') ? 'active' : ''}`} onClick={() => toggle(peng, 'PPPK Teknis', setPeng)}>PPPK Teknis</button>
-              <button type="button" className={`btn small ${gajiMin === 5000000 ? 'active' : ''}`} onClick={() => setGajiMin(gajiMin === 5000000 ? 0 : 5000000)}>Gaji ≥ 5 jt</button>
-              <button type="button" className={`btn small ${strOnly ? 'active' : ''}`} onClick={() => setStrOnly(!strOnly)}>Wajib STR</button>
-              <button type="button" className="btn small" onClick={resetAll}>Reset semua{activeCount ? ` (${activeCount})` : ''}</button>
-              <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Urutkan" style={{ background: '#241a0d', border: '2px solid #f3e5cf', borderRadius: 10, padding: '6px 10px' }}>
-                <option value="gaji">Urutkan: Gaji tertinggi</option>
-                <option value="kebutuhan">Urutkan: Kebutuhan terbanyak</option>
-                <option value="nama">Urutkan: Nama A–Z</option>
-              </select>
+            <div className="sync-line">
+              <span>↻ Sinkron terakhir {meta ? fmtDate(meta.importedAt) : '–'} WIB · Sumber: SSCASN BKN · disinkronkan otomatis tiap jam</span>
+              <button className="btn small" onClick={doSync} disabled={syncing}>{syncing ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}</button>
             </div>
 
             <div className="mobile-filter-row">
               <button type="button" className="btn" onClick={() => setShowFilters(!showFilters)}>Filter{activeCount ? ` (${activeCount})` : ''}</button>
               <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Urutkan">
-                <option value="gaji">Gaji tertinggi</option>
                 <option value="kebutuhan">Kebutuhan terbanyak</option>
+                <option value="gaji">Gaji tertinggi</option>
                 <option value="nama">Nama A–Z</option>
               </select>
             </div>
 
-            <h2 className="total-head">{meta?.sampleMode ? 'Data asli belum tersedia' : `${total.toLocaleString('id-ID')} formasi`} <span className="note">· {meta?.sampleMode ? 'hanya 6 formasi contoh' : `${totalKeb.toLocaleString('id-ID')} kebutuhan`}</span></h2>
-
             <div className="main">
               <aside className={`filters ${showFilters ? 'open' : ''}`}>
-                <h3>Filter <span className="pill">{activeCount} aktif</span></h3>
+                <h3>Filter {activeCount > 0 && <button type="button" className="btn small" onClick={resetAll}>Reset</button>}</h3>
                 <details className="fgroup" open><summary>Pengadaan</summary>
                   {['CPNS', 'PPPK Guru', 'PPPK Teknis'].map((v) => (
-                    <label key={v} className="frow"><span><input type="checkbox" checked={peng.includes(v)} onChange={() => toggle(peng, v, setPeng)} /> {v}</span></label>
+                    <label key={v} className="frow"><span><input type="checkbox" checked={peng.includes(v)} onChange={() => toggle(peng, v, setPeng)} /> {v}</span>{countOf(agg.peng, v) != null && <span className="pill">{countOf(agg.peng, v)?.toLocaleString('id-ID')}</span>}</label>
                   ))}
                 </details>
                 <details className="fgroup" open><summary>Jenis formasi</summary>
                   {['Umum', 'Putra/Putri Papua', 'Penyandang Disabilitas', 'Lulusan Terbaik'].map((v) => (
-                    <label key={v} className="frow"><span><input type="checkbox" checked={jenis.includes(v)} onChange={() => toggle(jenis, v, setJenis)} /> {v}</span></label>
+                    <label key={v} className="frow"><span><input type="checkbox" checked={jenis.includes(v)} onChange={() => toggle(jenis, v, setJenis)} /> {v}</span>{countOf(agg.jenis, v) != null && <span className="pill">{countOf(agg.jenis, v)?.toLocaleString('id-ID')}</span>}</label>
                   ))}
                 </details>
-                <details className="fgroup"><summary>Instansi</summary>
-                  {instansiList.map((v) => (
-                    <label key={v} className="frow"><span><input type="checkbox" checked={instansi.includes(v)} onChange={() => toggle(instansi, v, setInstansi)} /> {v}</span></label>
+                <details className="fgroup" open><summary>Instansi</summary>
+                  <input className="filter-search" value={instSearch} onChange={(e) => setInstSearch(e.target.value)} placeholder="Cari instansi…" aria-label="Cari instansi" />
+                  {instansiFiltered.map((v) => (
+                    <label key={v} className="frow"><span><input type="checkbox" checked={instansi.includes(v)} onChange={() => toggle(instansi, v, setInstansi)} /> {v}</span>{countOf(agg.inst, v) != null && <span className="pill">{countOf(agg.inst, v)?.toLocaleString('id-ID')}</span>}</label>
                   ))}
                 </details>
                 <details className="fgroup"><summary>Provinsi</summary>
                   {provinsiList.map((v) => (
-                    <label key={v} className="frow"><span><input type="checkbox" checked={provinsi.includes(v)} onChange={() => toggle(provinsi, v, setProvinsi)} /> {v}</span></label>
+                    <label key={v} className="frow"><span><input type="checkbox" checked={provinsi.includes(v)} onChange={() => toggle(provinsi, v, setProvinsi)} /> {v}</span>{countOf(agg.prov, v) != null && <span className="pill">{countOf(agg.prov, v)?.toLocaleString('id-ID')}</span>}</label>
                   ))}
                 </details>
                 <div className="fgroup">
-                  <label>Usiamu (tahun)<br /><input type="number" value={usia} onChange={(e) => setUsia(e.target.value)} placeholder="mis. 25" style={{ width: '100%', background: '#171009', border: '2px solid #8a7a5c', borderRadius: 10, padding: 8, marginTop: 6 }} /></label>
-                  <label style={{ display: 'flex', gap: 8, marginTop: 10 }}><input type="checkbox" checked={hanyaGaji} onChange={(e) => setHanyaGaji(e.target.checked)} /> Hanya yang ada estimasi gaji</label>
-                  <label style={{ display: 'flex', gap: 8, marginTop: 6 }}><input type="checkbox" checked={strOnly} onChange={(e) => setStrOnly(e.target.checked)} /> Butuh STR</label>
+                  <label>Usiamu (tahun)<br /><input type="number" value={usia} onChange={(e) => setUsia(e.target.value)} placeholder="mis. 25" className="field-input" /></label>
+                  <label className="check-line"><input type="checkbox" checked={hanyaGaji} onChange={(e) => setHanyaGaji(e.target.checked)} /> Hanya yang ada estimasi gaji</label>
+                  <label className="check-line"><input type="checkbox" checked={strOnly} onChange={(e) => setStrOnly(e.target.checked)} /> Butuh STR</label>
                 </div>
               </aside>
 
               <section>
+                {/* Panel Bandingkan — seperti versi yang disuka. */}
+                <div className="cmp-panel">
+                  <div className="cmp-panel-head">
+                    <div>
+                      <h3>Bandingkan Formasi — {cmp.length} / 4 terpilih</h3>
+                      <p>Bingung pilih yang mana? Ketuk tombol “+ Bandingkan Formasi Ini” di bawah tiap kartu (maksimal 4), lalu adu gaji, kebutuhan, usia, dan lokasinya berdampingan.</p>
+                    </div>
+                    <button type="button" className="btn accent" disabled={cmp.length === 0} onClick={() => setTab('adu')}>Adu Sekarang ({cmp.length})</button>
+                  </div>
+                  <div className="slots">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="slot">
+                        <span className="slot-label">SLOT {i + 1}</span>
+                        <b>{cmp[i] ? cmp[i].jabatan : 'Belum dipilih'}</b>
+                        {cmp[i] && <span className="slot-sub">{cmp[i].lokasi}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* PINTASAN */}
+                <div className="pintasan">
+                  <span className="pintasan-label">PINTASAN</span>
+                  <button type="button" className={`pill-btn ${peng.includes('CPNS') ? 'active' : ''}`} onClick={() => toggle(peng, 'CPNS', setPeng)}>CPNS</button>
+                  <button type="button" className={`pill-btn ${peng.includes('PPPK Guru') ? 'active' : ''}`} onClick={() => toggle(peng, 'PPPK Guru', setPeng)}>PPPK Guru</button>
+                  <button type="button" className={`pill-btn ${peng.includes('PPPK Teknis') ? 'active' : ''}`} onClick={() => toggle(peng, 'PPPK Teknis', setPeng)}>PPPK Teknis</button>
+                  <button type="button" className={`pill-btn ${gajiMin === 5000000 ? 'active' : ''}`} onClick={() => setGajiMin(gajiMin === 5000000 ? 0 : 5000000)}>Gaji ≥ 5 jt</button>
+                  <button type="button" className={`pill-btn ${strOnly ? 'active' : ''}`} onClick={() => setStrOnly(!strOnly)}>Wajib STR</button>
+                </div>
+
+                <div className="total-row">
+                  <h2 className="total-head">{meta?.sampleMode ? 'Data asli belum tersedia' : <><b>{total.toLocaleString('id-ID')}</b> formasi ditemukan</>} <span className="note">· {meta?.sampleMode ? 'hanya 6 formasi contoh' : `${totalKeb.toLocaleString('id-ID')} kebutuhan`}</span></h2>
+                  <label className="sort-wrap">Urutan
+                    <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Urutkan">
+                      <option value="kebutuhan">Kebutuhan terbanyak</option>
+                      <option value="gaji">Gaji tertinggi</option>
+                      <option value="nama">Nama A–Z</option>
+                    </select>
+                  </label>
+                </div>
+
                 {loading && <p>Memuat…</p>}
                 {!loading && items.length === 0 && (
                   <div className="card"><b>Tidak ada formasi yang cocok.</b><p className="note">Coba hapus satu filter atau jurusan.</p><button className="btn" onClick={resetAll}>Reset semua filter</button></div>
@@ -382,42 +403,36 @@ export default function Home() {
                   const isCmp = cmp.some((x) => x.id === f.id);
                   const isFav = fav.includes(f.id);
                   const cocok = jurusan.filter((j) => f.jurusan.some((x) => x.toLowerCase().includes(j.toLowerCase())));
+                  const edu = eduBadge(f);
                   return (
                     <article key={f.id} className={`card ${isCmp ? 'sel' : ''}`}>
                       <div className="card-head">
                         <span className="inst-logo" aria-hidden="true">{f.instansi.charAt(0)}</span>
                         <div className="card-title">
+                          <div className="card-inst">{f.instansi}</div>
                           <h3><a onClick={() => setDetail(f)}>{f.jabatan}</a></h3>
-                          <div className="meta-line">{f.instansi}</div>
                         </div>
                         <button type="button" className="fav-star" aria-label={isFav ? 'Hapus dari simpanan' : 'Simpan ke favorit'} onClick={() => setFav(isFav ? fav.filter((x) => x !== f.id) : [...fav, f.id])}>{isFav ? '★' : '☆'}</button>
                       </div>
                       <div className="meta-line">◎ {f.lokasi}</div>
-                      <div style={{ marginTop: 6 }}><span className="badge">{f.pengadaan}</span><span className="badge">{f.jenis}</span>{f.isSample && <span className="badge">CONTOH</span>}</div>
+                      <div style={{ marginTop: 6 }}><span className="badge badge-cpns">{f.pengadaan}</span><span className="badge">{f.jenis}</span>{edu && <span className="badge badge-edu">{edu}</span>}{f.isSample && <span className="badge">CONTOH</span>}</div>
                       {cocok.length > 0 && <div style={{ marginTop: 6 }}><span className="badge" style={{ borderColor: '#1d5c4d' }}>Jurusan cocok: {cocok.join(', ')}</span></div>}
-                      <div className="cols">
-                        <div>Kebutuhan<b>{f.kebutuhan}</b></div>
-                        <div>Usia<b>{f.usiaMin}–{f.usiaMax} th</b></div>
-                        <div>Estimasi gaji<b>{fmtRp(f.gajiMin)}</b></div>
-                      </div>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button type="button" className="btn small" onClick={() => setFav(isFav ? fav.filter((x) => x !== f.id) : [...fav, f.id])}>{isFav ? '★ Tersimpan' : '☆ Simpan'}</button>
-                        <button type="button" className="btn small" onClick={() => setDetail(f)}>Lihat detail</button>
-                      </div>
-                      <button type="button" className={`cmp-btn ${isCmp ? 'sel' : ''}`} style={{ marginTop: 10 }}
+                      <button type="button" className={`cmp-btn cmp-btn-dashed ${isCmp ? 'sel' : ''}`}
                         // SATU handler saja (pointerdown). Sebelumnya tombol ini punya
                         // onPointerDown DAN onClick yang keduanya memanggil toggleCmp:
-                        // satu ketukan memicu toggle dua kali (pilih lalu langsung batal),
-                        // dan hasilnya tergantung browser menahan klik atau tidak — di HP
-                        // state-nya jadi tidak stabil (2 dari 4 lalu balik ke 1 dari 4).
-                        // Pointerdown saja sudah jalan di mouse maupun touch, dan tidak
-                        // bergantung pada klik yang ditekan Safari. Keyboard tetap bisa
-                        // lewat onKeyDown (Enter/Spasi).
+                        // satu ketukan memicu toggle dua kali (pilih lalu langsung batal).
                         onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); toggleCmp(f); }}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCmp(f); } }}>
-                        {isCmp ? `✓ Terpilih untuk Dibandingkan · No. ${cmp.findIndex((x) => x.id === f.id) + 1}` : '＋ Bandingkan Formasi Ini'}
+                        <span>{isCmp ? `✓ Terpilih untuk Dibandingkan · No. ${cmp.findIndex((x) => x.id === f.id) + 1}` : '＋ Bandingkan Formasi Ini'}</span>
+                        <span className="cmp-sub">Pilih maks. 4 formasi, lalu adu berdampingan</span>
                       </button>
-                      <div className="note" style={{ marginTop: 4 }}>Maks. 4 formasi</div>
+                      <button type="button" className="detail-btn" onClick={() => setDetail(f)}>Lihat Detail Formasi</button>
+                      {f.jurusan.length > 0 && <div className="jur-line"><IcCap /> {f.jurusan.join(' · ')}</div>}
+                      <div className="card-stats">
+                        <div><span>Kebutuhan</span><b className="stat-orange">{f.kebutuhan.toLocaleString('id-ID')}</b></div>
+                        <div><span>Usia</span><b>{f.usiaMin}–{f.usiaMax} th</b></div>
+                        <div><span>Estimasi gaji</span><b>{fmtGajiRange(f.gajiMin, f.gajiMax)}</b></div>
+                      </div>
                     </article>
                   );
                 })}
@@ -430,16 +445,6 @@ export default function Home() {
                 )}
               </section>
             </div>
-
-            {cmp.length > 0 && (
-              <div className="tray">
-                <span><b>Daftar banding: {cmp.length} dari 4</b> — {cmp.map((c) => cmpLabel(c)).join(' · ')}</span>
-                <span style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn small" onClick={() => setCmp([])}>Batal</button>
-                  <button className="btn small" onClick={() => setTab('adu')}>Lihat Perbandingan →</button>
-                </span>
-              </div>
-            )}
           </>
         )}
 
@@ -487,7 +492,7 @@ export default function Home() {
           <section>
             <h2>Bandingkan formasi</h2>
             <p className="note">Pilih hingga 4 formasi dari daftar untuk melihatnya berdampingan. {cmp.length} / 4 terpilih.</p>
-            {cmp.length === 0 ? <p>Belum ada yang dipilih. Kembali ke Cari dan ketuk tombol “＋ Bandingkan Formasi Ini” di kartu formasi.</p> : (
+            {cmp.length === 0 ? <p>Belum ada yang dipilih. Kembali ke Jelajah dan ketuk tombol “＋ Bandingkan Formasi Ini” di kartu formasi.</p> : (
               <>
                 <button className="btn small" onClick={() => setCmp([])}>Kosongkan</button>
                 <div style={{ overflowX: 'auto', marginTop: 12 }}>
@@ -498,7 +503,7 @@ export default function Home() {
                       <tr><td>Jenis</td>{cmp.map((f) => <td key={f.id}>{f.jenis}</td>)}</tr>
                       <tr><td>Kebutuhan</td>{cmp.map((f) => <td key={f.id}>{f.kebutuhan}{f.kebutuhan === Math.max(...cmp.map((x) => x.kebutuhan)) ? ' — Terbanyak' : ''}</td>)}</tr>
                       <tr><td>Usia</td>{cmp.map((f) => <td key={f.id}>{f.usiaMin}–{f.usiaMax} th</td>)}</tr>
-                      <tr><td>Gaji</td>{cmp.map((f) => <td key={f.id}>{fmtRp(f.gajiMin)}{f.gajiMax && f.gajiMax !== f.gajiMin ? ` – ${fmtRp(f.gajiMax)}` : ''}{f.gajiMin === Math.max(...cmp.map((x) => x.gajiMin ?? 0)) && f.gajiMin ? ' — Tertinggi' : ''}</td>)}</tr>
+                      <tr><td>Gaji</td>{cmp.map((f) => <td key={f.id}>{fmtGajiRange(f.gajiMin, f.gajiMax)}{f.gajiMin === Math.max(...cmp.map((x) => x.gajiMin ?? 0)) && f.gajiMin ? ' — Tertinggi' : ''}</td>)}</tr>
                       <tr><td>Jurusan</td>{cmp.map((f) => <td key={f.id}>{f.jurusan.join(', ') || '–'}</td>)}</tr>
                       <tr><td>Butuh STR</td>{cmp.map((f) => <td key={f.id}>{f.butuhStr ? 'Ya' : 'Tidak'}</td>)}</tr>
                       <tr><td>Aksi</td>{cmp.map((f) => <td key={f.id}><button className="btn small" onClick={() => setDetail(f)}>Lihat detail</button> <button className="btn small" onClick={() => setCmp(cmp.filter((x) => x.id !== f.id))}>Hapus</button></td>)}</tr>
@@ -527,11 +532,11 @@ export default function Home() {
             </div>
             <h2 style={{ marginTop: 12 }}>{detail.jabatan}</h2>
             <p className="meta-line">{detail.instansi} · {detail.lokasi}</p>
-            <p><span className="badge">{detail.pengadaan}</span><span className="badge">{detail.jenis}</span>{detail.isSample && <span className="badge">CONTOH</span>}</p>
+            <p><span className="badge badge-cpns">{detail.pengadaan}</span><span className="badge">{detail.jenis}</span>{detail.isSample && <span className="badge">CONTOH</span>}</p>
             <div className="cols">
               <div>Kebutuhan<b>{detail.kebutuhan}</b></div>
               <div>Usia<b>{detail.usiaMin}–{detail.usiaMax} th</b></div>
-              <div>Penghasilan<b>{fmtRp(detail.gajiMin)}{detail.gajiMax && detail.gajiMax !== detail.gajiMin ? ` – ${fmtRp(detail.gajiMax)}` : ''} / bulan</b></div>
+              <div>Penghasilan<b>{fmtGajiRange(detail.gajiMin, detail.gajiMax)} / bulan</b></div>
             </div>
             <h3>Tentang jabatan ini</h3><p>{detail.deskripsi || 'Deskripsi tidak tersedia di data BKN.'}</p>
             <h3>Jurusan yang diterima ({detail.jurusan.length})</h3>
