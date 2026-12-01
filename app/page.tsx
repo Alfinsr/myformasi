@@ -192,7 +192,10 @@ export default function Home() {
     });
   }
   // Label banding: bedakan formasi berjudul sama dengan lokasinya.
-  const cmpLabel = (f: Formasi) => `${f.jabatan} — ${f.lokasi}`;
+  /* Label tray dipendekkan jadi "No.1 Jabatan": lokasi lengkap (instansi |
+     direktorat | balai | seksi) sangat panjang dan membuat tray membesar di
+     HP; detail lengkap ada di tab Adu. */
+  const cmpLabel = (f: Formasi, i: number) => `No.${i + 1} ${f.jabatan}`;
   // Badge jenjang pendidikan, mis. SLTA — hanya bila singkat.
   const eduBadge = (f: Formasi) => (f.pendidikan && f.pendidikan[0] && f.pendidikan[0].length <= 10 ? f.pendidikan[0] : null);
   const instansiFiltered = instansiList.filter((v) => !instSearch.trim() || v.toLowerCase().includes(instSearch.trim().toLowerCase()));
