@@ -18,7 +18,23 @@ Tampilan bersih dan rapi, dibuat oleh Alfin — Instagram [@alf.insr](https://ww
 
 Data formasi disinkronkan dari sumber resmi SSCASN BKN dan diperbarui secara berkala. MyFORMASI bukan situs resmi BKN — pendaftaran tetap hanya lewat jalur resmi SSCASN.
 
-Proyek ini sudah berisi dataset asli: **22.212 formasi / 137.822 kebutuhan / 22 instansi**, diambil dari SSCASN BKN pada 1 Des 2026, 08:00 WIB dan disertakan sebagai `data/snapshot.json.gz`, supaya semua fitur langsung bisa dipakai tanpa menunggu sync pertama. Dataset ini adalah snapshot terakhir yang berhasil — bukan hasil sync live terbaru — karena API BKN sedang gangguan saat proyek ini dibuat. Begitu BKN pulih, tekan **Sinkronkan Sekarang** dan data asli terbaru akan menggantikannya secara otomatis.
+Proyek ini sudah berisi dataset asli terbaru: **23.441 formasi / 141.009 kebutuhan / 23 instansi**, diambil langsung dari API BKN pada 1 Des 2026, 19:14 WIB dan disertakan sebagai `data/snapshot.json.gz`, supaya semua fitur langsung bisa dipakai tanpa menunggu sync pertama.
+
+### Cara sync bekerja (auto fetch seperti januy)
+
+Endpoint lama BKN `GET /portal/api/spf` sudah mati (404 "Cannot GET /api/spf"). Portal resmi sekarang bekerja per event, dan MyFORMASI mengikuti cara yang sama:
+
+1. `GET /portal/api/event` → daftar event (CASN Guru Agama Sekolah Rakyat, CASN Nasional, CASN Sekolah Rakyat).
+2. `GET /portal/api/spf/<event_id>` per event, paralel — **wajib gzip** (payload Nasional mentah ~55 MB, dengan gzip ~4 MB, selesai ~12 detik).
+3. `GET /portal/api/tahapan` → linimasa.
+
+Kalau BKN live gagal total, sync memakai fallback snapshot januy (data BKN yang di-fetch tiap jam oleh januy) — dan UI menuliskannya dengan jujur sebagai "Snapshot terakhir SSCASN BKN", bukan sync live.
+
+### Riwayat pembaruan data
+
+Setiap pengecekan sync — berhasil, tanpa perubahan, maupun gagal — dicatat ke riwayat yang tampil di tab Analitik ("Riwayat pembaruan data"), persis pola januy: waktu cek, badge "Ada perubahan" / "Data awal" / "Tidak ada perubahan" / "Gagal", jumlah formasi baru · diubah · dihapus, selisih kebutuhan (+/−), instansi baru, "Jadwal diperbarui", dan total formasi · kebutuhan per cek. Riwayat tersimpan di dalam `data/snapshot.json.gz` (maks. 100 entri) dan bisa dibaca lewat `GET /api/riwayat`.
+
+Contoh entri nyata: 1 Des 2026, 19:14 WIB — 1.229 formasi baru · 23 diubah · 0 dihapus · kebutuhan +3.187, instansi baru Kementerian Pendidikan Dasar dan Menengah, jadwal diperbarui → 23.441 formasi · 141.009 kebutuhan.
 
 ## Deploy ke Vercel
 

@@ -67,6 +67,13 @@ export async function GET() {
       lastError: ds.meta.lastError,
       sourceUrl: ds.meta.sourceUrl,
       datasetOrigin: ds.meta.datasetOrigin || null,
+      // Riwayat cek sinkronisasi ala januy, terbaru dulu.
+      history: [...(ds.history || [])].reverse(),
+      lastCheckedAt: ds.meta.lastAttemptAt,
+      // Cek berikutnya: jam bulat setelah cek terakhir (cron tiap jam).
+      nextCheckAt: ds.meta.lastAttemptAt
+        ? new Date(Math.floor(new Date(ds.meta.lastAttemptAt).getTime() / 3600000) * 3600000 + 3600000).toISOString()
+        : null,
     },
   });
 }

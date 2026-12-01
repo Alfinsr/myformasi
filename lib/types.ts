@@ -34,6 +34,34 @@ export interface Tahapan {
   seleksi: string;
 }
 
+export interface SyncHistoryEntry {
+  /** Waktu cek dilakukan (ISO). */
+  checkedAt: string;
+  /** Waktu data diambil dari sumber (ISO) — sama dengan fetchedAt dataset. */
+  fetchedAt: string | null;
+  /** 'bkn-live' = fetch langsung dari API BKN; 'januy-snapshot' = fallback snapshot BKN (januy); 'none' = gagal total. */
+  source: 'bkn-live' | 'januy-snapshot' | 'none';
+  /** 'initial' = data pertama tersimpan; 'ok' = ada perubahan; 'no-change' = dicek, tidak ada perubahan; 'error' = cek gagal. */
+  status: 'initial' | 'ok' | 'no-change' | 'error';
+  totalFormasi: number;
+  totalKebutuhan: number;
+  totalInstansi: number;
+  /** Jumlah formasi baru / berubah isi / dihapus dibanding cek sebelumnya. */
+  baru: number;
+  diubah: number;
+  dihapus: number;
+  /** Selisih total kebutuhan dibanding cek sebelumnya (bisa negatif). */
+  kebutuhanDelta: number;
+  /** Instansi yang baru muncul di cek ini. */
+  instansiBaru: string[];
+  /** Apakah ada tahapan linimasa yang berubah (tambah/hapus/ubah tanggal). */
+  jadwalDiperbarui: boolean;
+  /** Ringkasan satu baris, mis. "Data pertama tersimpan: 22.212 formasi dari 22 instansi." */
+  ringkasan: string;
+  /** Pesan error singkat saat status = 'error'. */
+  error?: string | null;
+}
+
 export interface DatasetMeta {
   fetchedAt: string | null; // waktu data diambil dari sumber (ISO)
   importedAt: string | null;
@@ -55,11 +83,19 @@ export interface Dataset {
   formasi: Formasi[];
   tahapan: Tahapan[];
   meta: DatasetMeta;
+  /** Riwayat cek sinkronisasi, urut kronologis (terlama dulu, maks 100 entri). */
+  history?: SyncHistoryEntry[];
 }
 
 export const SOURCE_URL = 'https://sscasn.bkn.go.id/daftar-formasi/';
+export const BKN_EVENT_URL =
+  process.env.BKN_EVENT_URL || 'https://api-rekrutmen.bkn.go.id/portal/api/event';
 export const BKN_SPF_URL =
   process.env.BKN_SPF_URL || 'https://api-rekrutmen.bkn.go.id/portal/api/spf';
+export const JANUY_FORMASI_URL =
+  process.env.JANUY_FORMASI_URL || 'https://sscasn.januy.co.id/api/formasi';
+export const JANUY_TAHAPAN_URL =
+  process.env.JANUY_TAHAPAN_URL || 'https://sscasn.januy.co.id/api/tahapan';
 export const BKN_TAHAPAN_URL =
   process.env.BKN_TAHAPAN_URL || 'https://api-rekrutmen.bkn.go.id/portal/api/tahapan';
 export const BKN_REFERER =

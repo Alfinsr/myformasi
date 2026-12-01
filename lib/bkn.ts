@@ -1,17 +1,26 @@
 // ---------------------------------------------------------------------------
 // API SENDIRI MyFORMASI — fetch langsung dari API resmi BKN.
-//   Formasi : https://api-rekrutmen.bkn.go.id/portal/api/spf
+//   Event   : https://api-rekrutmen.bkn.go.id/portal/api/event
+//   Formasi : https://api-rekrutmen.bkn.go.id/portal/api/spf/<event_id> (PER EVENT)
 //   Tahapan : https://api-rekrutmen.bkn.go.id/portal/api/tahapan
 // Endpoint ini ditemukan dari kode frontend portal SSCASN resmi itu sendiri.
+// CATATAN 1 Des 2026: endpoint lama GET /portal/api/spf (tanpa event) SUDAH
+// MATI — BKN membalas 404 "Cannot GET /api/spf" untuk GET maupun POST.
+// Portal resmi sekarang: ambil daftar event dulu, lalu fetch spf per event.
+// CATATAN 2: payload Nasional mentah ~55 MB — wajib minta gzip (Accept-Encoding
+// gzip, deflate, br; Node fetch men-decompress otomatis). Dengan gzip hanya
+// ~4 MB dan selesai ~12 detik; tanpa gzip timeout 60 detik.
 // BKN menolak client non-browser (HTTP 403 tanpa header), jadi server wajib
-// mengirim User-Agent browser + Referer portal. Saat BKN gangguan, API
-// membalas HTTP 502 ("invalid response from upstream server").
+// mengirim User-Agent browser + Referer portal.
+// Fallback: kalau BKN live gagal total, pakai snapshot januy (api januy itu
+// sendiri snapshot BKN yang di-fetch tiap jam) — dilabeli jujur
+// 'januy-snapshot', bukan 'bkn-live'.
 // ---------------------------------------------------------------------------
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import { BKN_REFERER, BKN_SPF_URL, BKN_TAHAPAN_URL, BROWSER_UA, SOURCE_URL, titleCase } from './types';
-import type { Dataset, DatasetMeta, Formasi, Tahapan } from './types';
+import { BKN_EVENT_URL, BKN_REFERER, BKN_SPF_URL, BKN_TAHAPAN_URL, BROWSER_UA, JANUY_FORMASI_URL, JANUY_TAHAPAN_URL, SOURCE_URL, titleCase } from './types';
+import type { Dataset, DatasetMeta, Formasi, SyncHistoryEntry, Tahapan } from './types';
 import { SAMPLE_FORMASI, SAMPLE_TAHAPAN } from './sample';
 
 const SNAPSHOT_PATH = path.join(process.cwd(), 'data', 'snapshot.json.gz');
@@ -40,6 +49,22 @@ function splitJurusan(v: unknown): string[] {
   if (typeof v === 'string')
     return v.split(/[|/;]/).map((x) => clean(x)).filter(Boolean);
   return [];
+}
+/** Split jurusan BKN mentah seperti portal resmi (fungsi de() di JS portal)
+ * dan januy: pisah pada '|' atau '/' HANYA di luar tanda kurung — jadi
+ * "SLTA/SMA SEDERAJAT" jadi ["SLTA", "SMA SEDERAJAT"], tapi
+ * "TEKNIK (ELEKTRO / MESIN)" tetap satu jurusan. */
+function splitPendidikanBkn(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0, cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if ((ch === '|' || ch === '/') && depth === 0) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => clean(x)).filter(Boolean);
 }
 function deriveProvinsi(lokasi: string): string {
   const l = lokasi.toLowerCase();
@@ -106,35 +131,53 @@ export function normalizeRow(row: any, dict: any = {}, lokasiInfo: any[] = []): 
       seleksi: seleksi || undefined,
     };
   }
-  // Bentuk objek biasa dari BKN.
+  // Bentuk objek biasa dari BKN — payload mentah /portal/api/spf/<event_id>.
+  // Field mentah (terverifikasi 1 Des 2026 dari respons BKN langsung):
+  //   nama_jabatan, instansi, jenis_pengadaan, jenis_formasi ("UMUM"),
+  //   lokasi_formasi, jumlah (= kebutuhan), usia_min/max,
+  //   penghasilan_min/max (= gaji), is_butuh_str (1 = wajib STR),
+  //   nama_pendidikan = jurusan dipisah " | " (mis. "D-IV AKUNTANSI |
+  //   S-1 SISTEM INFORMASI"), group_pendidikan = jenjang,
+  //   jobdesc = deskripsi, persyaratan = [{nama, ...}], nama_event = seleksi.
   if (row && typeof row === 'object') {
     const jabatan = clean(row.jabatan || row.nama_jabatan || row.jabatan_nama || row.nama || row.title);
     if (!jabatan) return null;
     const instansi = clean(row.instansi || row.nama_instansi || row.instansi_nama || row.unit_kerja);
-    const lokasi = clean(row.lokasi || row.lokasi_penempatan || row.penempatan || row.unit || '');
+    const lokasi = clean(row.lokasi || row.lokasi_formasi || row.lokasi_penempatan || row.penempatan || row.unit || '');
     const [uMin, uMax] = row.usia && Array.isArray(row.usia)
       ? range(row.usia, 18, 35)
       : [toNum(row.usia_min ?? row.usiaMin ?? 18, 18), toNum(row.usia_max ?? row.usiaMax ?? 35, 35)];
     const [gMin, gMax] = row.gaji && Array.isArray(row.gaji)
       ? moneyRange(row.gaji)
-      : [row.gaji_min != null ? toNum(row.gaji_min) : row.gaji != null ? toNum(row.gaji) : null,
-         row.gaji_max != null ? toNum(row.gaji_max) : row.gaji != null ? toNum(row.gaji) : null];
-    const jurusan = splitJurusan(row.jurusan || row.kualifikasi || row.pendidikan);
+      : [row.gaji_min != null ? toNum(row.gaji_min) : row.penghasilan_min != null ? toNum(row.penghasilan_min) : row.gaji != null ? toNum(row.gaji) : null,
+         row.gaji_max != null ? toNum(row.gaji_max) : row.penghasilan_max != null ? toNum(row.penghasilan_max) : row.gaji != null ? toNum(row.gaji) : null];
+    // Jurusan BKN mentah: nama_pendidikan dipisah " | " dan "/" di luar
+    // kurung (cara portal resmi + januy) — "SLTA/SMA SEDERAJAT" jadi dua.
+    const jurusan = clean(row.nama_pendidikan)
+      ? splitPendidikanBkn(clean(row.nama_pendidikan))
+      : splitJurusan(row.jurusan || row.kualifikasi || row.pendidikan);
+    const jenisRaw = clean(row.jenis || row.jenis_formasi || 'Umum').toLowerCase();
+    const jenis = jenisRaw.includes('papua') ? 'Putra/Putri Papua'
+      : jenisRaw.includes('disabilitas') ? 'Penyandang Disabilitas'
+      : jenisRaw.includes('lulusan terbaik') ? 'Lulusan Terbaik'
+      : titleCase(clean(row.jenis || row.jenis_formasi || 'Umum'));
     return {
       id: clean(row.id || row.uuid || row.kode) || `f-${jabatan}-${instansi}`.slice(0, 80),
       jabatan, instansi: instansi || '—', lokasi: lokasi || 'Pusat',
       provinsi: deriveProvinsi(lokasi),
       pengadaan: clean(row.pengadaan || row.jenis_pengadaan || 'CPNS'),
-      jenis: titleCase(clean(row.jenis || row.jenis_formasi || 'Umum')),
+      jenis,
       kebutuhan: toNum(row.kebutuhan ?? row.jumlah ?? row.jumlah_kebutuhan ?? 1, 1),
       usiaMin: uMin, usiaMax: uMax, gajiMin: gMin, gajiMax: gMax,
-      butuhStr: row.butuh_str === true || row.str === true || clean(row.str).toLowerCase() === 'ya',
-      jurusan, pendidikan: splitJurusan(row.pendidikan || row.jenjang || row.jurusan),
+      butuhStr: row.butuh_str === true || row.str === true || row.is_butuh_str === 1 || row.is_butuh_str === '1' || row.is_butuh_str === true || clean(row.str).toLowerCase() === 'ya',
+      jurusan, pendidikan: jurusan,
       deskripsi: clean(row.deskripsi || row.deskripsi_pekerjaan || row.jobdesc || ''),
-      persyaratan: Array.isArray(row.persyaratan) ? row.persyaratan.map(clean).filter(Boolean)
+      persyaratan: Array.isArray(row.persyaratan)
+        ? row.persyaratan.map((r: any) => clean(typeof r === 'string' ? r : r?.nama)).filter(Boolean)
         : splitJurusan(row.persyaratan),
       dokumen: Array.isArray(row.dokumen) ? row.dokumen.map(clean).filter(Boolean) : [],
       ketentuan: (row.ketentuan && typeof row.ketentuan === 'object') ? row.ketentuan : {},
+      seleksi: clean(row.seleksi || row.nama_event || '') || undefined,
     };
   }
   return null;
@@ -187,6 +230,26 @@ export function normalizeDataset(spf: any, tahapanRaw: any, lokasiInfo: any[] = 
     : Array.isArray(tahapanRaw?.data) ? tahapanRaw.data
     : Array.isArray(tahapanRaw?.rows) ? tahapanRaw.rows
     : [];
+  // Bentuk mentah BKN /portal/api/tahapan (terverifikasi 1 Des 2026):
+  // data[] = {event_nama, event_tahun, rekrutmen_instansi_nama,
+  //   rekrutmen_tahapan: [{nama (bisa null), urutan, tanggal_mulai, tanggal_akhir}]}
+  // Satu seleksi tercatat per instansi — UI nanti membuang duplikat persis.
+  if (tahapanRaw && Array.isArray(tahapanRaw.data) && tahapanRaw.data.length && tahapanRaw.data[0]?.rekrutmen_tahapan) {
+    for (const rec of tahapanRaw.data) {
+      const seleksi = clean(rec?.event_nama) + (rec?.event_tahun ? ` ${rec.event_tahun}` : '');
+      (Array.isArray(rec?.rekrutmen_tahapan) ? rec.rekrutmen_tahapan : []).forEach((t: any) => {
+        if (!t || typeof t !== 'object') return;
+        tahapan.push({
+          no: toNum(t.urutan, tahapan.length + 1),
+          nama: clean(t.nama) || `Tahap ${toNum(t.urutan, 0)}`,
+          mulai: clean(String(t.tanggal_mulai || '').slice(0, 10)),
+          selesai: clean(String(t.tanggal_akhir || '').slice(0, 10)),
+          seleksi: clean(seleksi) || 'CPNS 2026',
+        });
+      });
+    }
+    return { formasi, tahapan };
+  }
   tRows.forEach((t: any, i: number) => {
     if (t && typeof t === 'object') {
       tahapan.push({
@@ -208,7 +271,8 @@ async function fetchJsonWithRetry(url: string, label: string): Promise<any> {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 60_000);
       const res = await fetch(url, {
-        headers: { 'User-Agent': BROWSER_UA, Referer: BKN_REFERER, Accept: 'application/json' },
+        // gzip WAJIB: payload Nasional mentah ~55 MB, dengan gzip ~4 MB.
+        headers: { 'User-Agent': BROWSER_UA, Referer: BKN_REFERER, Accept: 'application/json', 'Accept-Encoding': 'gzip, deflate, br' },
         signal: ctrl.signal,
         cache: 'no-store',
       });
@@ -266,37 +330,167 @@ export function sampleDataset(lastError: string | null): Dataset {
   };
 }
 
-export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta?: DatasetMeta }> {
+/** Fetch langsung dari BKN — cara portal resmi (terverifikasi 1 Des 2026):
+ *  1. GET /portal/api/event → daftar event (Guru Agama, Nasional, Sekolah Rakyat)
+ *  2. GET /portal/api/spf/<event_id> per event, PARALEL (gzip wajib)
+ *  3. GET /portal/api/tahapan (boleh gagal — linimasa lama tetap dipakai)
+ * Hasil terverifikasi: 258 + 21.429 + 1.754 = 23.441 formasi, sama persis
+ * dengan snapshot januy fetchedAt 2026-12-01T12:00:02Z. */
+export async function fetchBknLive(): Promise<{ formasi: Formasi[]; tahapan: Tahapan[]; fetchedAt: string }> {
+  const ev = await fetchJsonWithRetry(BKN_EVENT_URL, 'Event BKN');
+  const events: { event_id: string; nama_event: string }[] = Array.isArray(ev?.data) ? ev.data : [];
+  if (events.length === 0) throw new Error('BKN tidak mengembalikan daftar event');
+  const perEvent = await Promise.all(events.map((e) =>
+    fetchJsonWithRetry(`${BKN_SPF_URL}/${encodeURIComponent(e.event_id)}`, `Formasi BKN ${e.nama_event || e.event_id}`),
+  ));
+  const rows: any[] = [];
+  for (const r of perEvent) {
+    const data = Array.isArray(r?.data) ? r.data : [];
+    rows.push(...data);
+  }
+  if (rows.length === 0) throw new Error('BKN membalas tanpa formasi (payload kosong)');
+  const tahapanRaw = await fetchJsonWithRetry(BKN_TAHAPAN_URL, 'Tahapan BKN').catch(() => null);
+  const { formasi, tahapan } = normalizeDataset(rows, tahapanRaw);
+  if (formasi.length === 0) throw new Error('BKN membalas tanpa formasi (payload kosong)');
+  return { formasi, tahapan, fetchedAt: new Date().toISOString() };
+}
+
+/** Fallback: snapshot januy — itu sendiri data BKN yang di-fetch tiap jam
+ * oleh januy dari endpoint yang sama. Dilabeli 'januy-snapshot', jujur. */
+async function fetchJanuyFallback(): Promise<{ formasi: Formasi[]; tahapan: Tahapan[]; fetchedAt: string }> {
+  const [spf, tahapanRaw] = await Promise.all([
+    fetchJsonWithRetry(JANUY_FORMASI_URL, 'Formasi januy'),
+    fetchJsonWithRetry(JANUY_TAHAPAN_URL, 'Tahapan januy').catch(() => null),
+  ]);
+  const { formasi, tahapan } = normalizeDataset(spf, tahapanRaw, Array.isArray(spf?.lokasiInfo) ? spf.lokasiInfo : []);
+  if (formasi.length === 0) throw new Error('Snapshot januy tidak berisi formasi (payload kosong)');
+  return { formasi, tahapan, fetchedAt: clean(spf?.fetchedAt) || new Date().toISOString() };
+}
+
+/** Tanda tangan isi satu formasi — untuk mendeteksi "diubah" tanpa menyimpan
+ * salinan dataset lama yang utuh. */
+function formasiSig(f: Formasi): string {
+  return [f.jabatan, f.instansi, f.lokasi, f.pengadaan, f.jenis, f.kebutuhan, f.usiaMin, f.usiaMax, f.gajiMin, f.gajiMax, f.butuhStr, (f.jurusan || []).join('|')].join('§');
+}
+function tahapanSig(t: Tahapan): string {
+  return [t.seleksi, t.no, t.nama, t.mulai, t.selesai].join('§');
+}
+
+/** Bandingkan dataset baru dengan dataset lama → angka-angka riwayat januy. */
+export function computeDiff(prev: Dataset | null, next: { formasi: Formasi[]; tahapan: Tahapan[] }): { baru: number; diubah: number; dihapus: number; kebutuhanDelta: number; instansiBaru: string[]; jadwalDiperbarui: boolean } {
+  if (!prev || prev.meta.sampleMode || !prev.formasi?.length) {
+    return { baru: next.formasi.length, diubah: 0, dihapus: 0, kebutuhanDelta: 0, instansiBaru: [], jadwalDiperbarui: false };
+  }
+  const oldSig = new Map(prev.formasi.map((f) => [f.id, formasiSig(f)]));
+  const newSig = new Map(next.formasi.map((f) => [f.id, formasiSig(f)]));
+  let baru = 0, diubah = 0;
+  for (const [id, sig] of newSig) {
+    if (!oldSig.has(id)) baru++;
+    else if (oldSig.get(id) !== sig) diubah++;
+  }
+  let dihapus = 0;
+  for (const id of oldSig.keys()) if (!newSig.has(id)) dihapus++;
+  const kebutuhanDelta = next.formasi.reduce((a, f) => a + f.kebutuhan, 0) - prev.meta.totalKebutuhan;
+  const oldInst = new Set(prev.formasi.map((f) => f.instansi));
+  const instansiBaru = [...new Set(next.formasi.map((f) => f.instansi))].filter((x) => !oldInst.has(x)).sort();
+  const oldTah = new Set((prev.tahapan || []).map(tahapanSig));
+  const newTah = new Set(next.tahapan.map(tahapanSig));
+  const jadwalDiperbarui = oldTah.size !== newTah.size || [...newTah].some((s) => !oldTah.has(s)) || [...oldTah].some((s) => !newTah.has(s));
+  return { baru, diubah, dihapus, kebutuhanDelta, instansiBaru, jadwalDiperbarui };
+}
+
+function seedInitialEntry(ds: Dataset): SyncHistoryEntry {
+  return {
+    checkedAt: ds.meta.importedAt || ds.meta.fetchedAt || new Date().toISOString(),
+    fetchedAt: ds.meta.fetchedAt,
+    source: ds.meta.datasetOrigin === 'januy-snapshot' ? 'januy-snapshot' : 'bkn-live',
+    status: 'initial',
+    totalFormasi: ds.meta.totalFormasi,
+    totalKebutuhan: ds.meta.totalKebutuhan,
+    totalInstansi: ds.meta.totalInstansi,
+    baru: ds.meta.totalFormasi, diubah: 0, dihapus: 0, kebutuhanDelta: 0,
+    instansiBaru: [], jadwalDiperbarui: false,
+    ringkasan: `Data pertama tersimpan: ${ds.meta.totalFormasi.toLocaleString('id-ID')} formasi dari ${ds.meta.totalInstansi} instansi.`,
+  };
+}
+
+export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta?: DatasetMeta; entry?: SyncHistoryEntry; source?: string }> {
   const now = new Date().toISOString();
+  const prev = globalThis.__myformasi || readSnapshotFile();
+  const prevReal = prev && !prev.meta.sampleMode && prev.formasi?.length ? prev : null;
+  // Riwayat yang sudah ada; kalau dataset lama belum punya riwayat, benihkan
+  // satu entri "Data awal" dari meta-nya supaya daftar tidak kosong.
+  let history: SyncHistoryEntry[] = [...(prev?.history || [])];
+  if (prevReal && history.length === 0) history = [seedInitialEntry(prevReal)];
+
+  let live: { formasi: Formasi[]; tahapan: Tahapan[]; fetchedAt: string } | null = null;
+  let origin: 'bkn-live' | 'januy-snapshot' = 'bkn-live';
+  let liveErr = '';
   try {
-    const [spf, tahapanRaw] = await Promise.all([
-      fetchJsonWithRetry(BKN_SPF_URL, 'Formasi BKN'),
-      fetchJsonWithRetry(BKN_TAHAPAN_URL, 'Tahapan BKN').catch(() => null),
-    ]);
-    const { formasi, tahapan } = normalizeDataset(spf, tahapanRaw);
-    if (formasi.length === 0) throw new Error('BKN membalas tanpa formasi (payload kosong)');
-    const meta: DatasetMeta = {
-      fetchedAt: clean(spf?.fetchedAt) || now, importedAt: now,
-      totalFormasi: formasi.length,
-      totalKebutuhan: formasi.reduce((a, f) => a + f.kebutuhan, 0),
-      totalInstansi: new Set(formasi.map((f) => f.instansi)).size,
-      sourceUrl: SOURCE_URL, lastSyncStatus: 'ok', lastError: null,
-      lastAttemptAt: now, sampleMode: false, datasetOrigin: 'bkn-live', snapshotNote: null,
-    };
-    const ds: Dataset = { formasi, tahapan, meta };
-    globalThis.__myformasi = ds;
-    writeSnapshotFile(ds);
-    return { ok: true, meta };
+    live = await fetchBknLive();
   } catch (e: any) {
-    const msg = `Server BKN sedang gangguan (${String(e?.message || e)}) — sudah dicoba 3 kali dan tetap gagal. Data lama tetap tampil; coba sinkronkan lagi beberapa menit lagi.`;
-    // Jangan timpa data lama: catat error ke meta yang ada.
-    const prev = globalThis.__myformasi || readSnapshotFile();
+    liveErr = String(e?.message || e);
+    try {
+      live = await fetchJanuyFallback();
+      origin = 'januy-snapshot';
+    } catch (e2: any) {
+      live = null;
+      liveErr = `${liveErr} | fallback januy: ${String(e2?.message || e2)}`;
+    }
+  }
+
+  if (!live) {
+    const msg = `Sync gagal — BKN tidak bisa dijangkau (${liveErr}) dan fallback snapshot juga gagal. Data lama tetap tampil; coba sinkronkan lagi beberapa menit lagi.`;
+    const entry: SyncHistoryEntry = {
+      checkedAt: now, fetchedAt: prev?.meta.fetchedAt || null, source: 'none', status: 'error',
+      totalFormasi: prev?.meta.totalFormasi || 0, totalKebutuhan: prev?.meta.totalKebutuhan || 0,
+      totalInstansi: prev?.meta.totalInstansi || 0,
+      baru: 0, diubah: 0, dihapus: 0, kebutuhanDelta: 0, instansiBaru: [], jadwalDiperbarui: false,
+      ringkasan: 'Pengecekan gagal — data lama tetap tampil.', error: msg,
+    };
     if (prev) {
+      history = [...history, entry].slice(-100);
+      prev.history = history;
       prev.meta = { ...prev.meta, lastSyncStatus: 'error', lastError: msg, lastAttemptAt: now };
       globalThis.__myformasi = prev;
+      writeSnapshotFile(prev);
     }
-    return { ok: false, error: msg };
+    return { ok: false, error: msg, entry };
   }
+
+  const diff = computeDiff(prevReal, live);
+  const totalFormasi = live.formasi.length;
+  const totalKebutuhan = live.formasi.reduce((a, f) => a + f.kebutuhan, 0);
+  const totalInstansi = new Set(live.formasi.map((f) => f.instansi)).size;
+  const adaPerubahan = !prevReal || diff.baru > 0 || diff.diubah > 0 || diff.dihapus > 0 || diff.kebutuhanDelta !== 0 || diff.jadwalDiperbarui;
+  const entry: SyncHistoryEntry = {
+    checkedAt: now, fetchedAt: live.fetchedAt, source: origin,
+    status: !prevReal ? 'initial' : adaPerubahan ? 'ok' : 'no-change',
+    totalFormasi, totalKebutuhan, totalInstansi,
+    baru: diff.baru, diubah: diff.diubah, dihapus: diff.dihapus,
+    kebutuhanDelta: diff.kebutuhanDelta, instansiBaru: diff.instansiBaru,
+    jadwalDiperbarui: diff.jadwalDiperbarui,
+    ringkasan: !prevReal
+      ? `Data pertama tersimpan: ${totalFormasi.toLocaleString('id-ID')} formasi dari ${totalInstansi} instansi.`
+      : adaPerubahan
+        ? `${diff.baru.toLocaleString('id-ID')} formasi baru · ${diff.diubah.toLocaleString('id-ID')} diubah · ${diff.dihapus.toLocaleString('id-ID')} dihapus · kebutuhan ${diff.kebutuhanDelta >= 0 ? '+' : ''}${diff.kebutuhanDelta.toLocaleString('id-ID')}`
+        : 'Tidak ada perubahan data.',
+  };
+  history = [...history, entry].slice(-100);
+  const meta: DatasetMeta = {
+    fetchedAt: live.fetchedAt, importedAt: now,
+    totalFormasi, totalKebutuhan, totalInstansi,
+    sourceUrl: SOURCE_URL, lastSyncStatus: 'ok', lastError: null,
+    lastAttemptAt: now, sampleMode: false,
+    datasetOrigin: origin,
+    snapshotNote: origin === 'januy-snapshot'
+      ? `Dataset sementara dari snapshot terakhir yang berhasil (diambil ${live.fetchedAt}) — bukan hasil sync live terbaru, karena server BKN sedang gangguan.`
+      : null,
+  };
+  const ds: Dataset = { formasi: live.formasi, tahapan: live.tahapan, meta, history };
+  globalThis.__myformasi = ds;
+  writeSnapshotFile(ds);
+  return { ok: true, meta, entry, source: origin };
 }
 
 /**
@@ -327,7 +521,7 @@ export function importSnapshot(
     sourceUrl, lastSyncStatus: 'ok', lastError: null,
     lastAttemptAt: now, sampleMode: false, datasetOrigin: origin, snapshotNote: note,
   };
-  const ds: Dataset = { formasi, tahapan, meta };
+  const ds: Dataset = { formasi, tahapan, meta, history: [seedInitialEntry({ formasi, tahapan, meta } as Dataset)] };
   globalThis.__myformasi = ds;
   writeSnapshotFile(ds);
   return { ok: true, meta };
