@@ -9,11 +9,13 @@
 // ---------------------------------------------------------------------------
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { BKN_REFERER, BKN_SPF_URL, BKN_TAHAPAN_URL, BROWSER_UA, SOURCE_URL, titleCase } from './types';
 import type { Dataset, DatasetMeta, Formasi, Tahapan } from './types';
 import { SAMPLE_FORMASI, SAMPLE_TAHAPAN } from './sample';
 
-const SNAPSHOT_PATH = path.join(process.cwd(), 'data', 'snapshot.json');
+const SNAPSHOT_PATH = path.join(process.cwd(), 'data', 'snapshot.json.gz');
+const SNAPSHOT_PATH_PLAIN = path.join(process.cwd(), 'data', 'snapshot.json');
 const PROVINSI = [
   'Aceh','Sumatera Utara','Sumatera Barat','Riau','Kepulauan Riau','Jambi','Sumatera Selatan',
   'Kepulauan Bangka Belitung','Bengkulu','Lampung','DKI Jakarta','Jawa Barat','Jawa Tengah',
@@ -59,12 +61,17 @@ function moneyRange(v: unknown): [number | null, number | null] {
   return [null, null];
 }
 
-/** Normalisasi satu baris mentah BKN / januy ke Formasi. Menangani beberapa bentuk payload. */
-export function normalizeRow(row: any, dict: any = {}): Formasi | null {
-  // Bentuk januy: dict + rows berindeks (e,r,i,p,jf,j,l,n,u,g,str,jur,req,jd)
+/** Normalisasi satu baris mentah BKN ke Formasi. Menangani beberapa bentuk payload. */
+export function normalizeRow(row: any, dict: any = {}, lokasiInfo: any[] = []): Formasi | null {
+  // Bentuk ringkas: dict + rows berindeks (e,r,i,p,jf,j,l,n,u,g,str,jur,req,jd)
   if (dict && Array.isArray(dict.instansi) && row && typeof row === 'object' && 'jf' in row) {
     const at = (arr: any[], i: number) => (Array.isArray(arr) && arr[i] != null ? String(arr[i]) : '');
-    const jabatan = at(dict.jabatan, row.jf);
+    // PERHATIAN — pemetaan field dict januy (terverifikasi dari data):
+    //   j  = indeks JABATAN (dict.jabatan, 296 entri), BUKAN jenis.
+    //   jf = indeks JENIS FORMASI (dict.jenis, 4 entri: Umum, Penyandang
+    //        Disabilitas, Lulusan Terbaik, Putra/Putri Papua).
+    // Tertukar di versi awal: hampir semua jabatan jadi 4 nama Guru Agama.
+    const jabatan = at(dict.jabatan, row.j);
     const instansi = at(dict.instansi, row.i);
     const lokasi = at(dict.lokasi, row.l);
     const [uMin, uMax] = range(row.u, 18, 35);
@@ -72,22 +79,31 @@ export function normalizeRow(row: any, dict: any = {}): Formasi | null {
     const jurusan = Array.isArray(row.jur)
       ? row.jur.map((i: number) => at(dict.jurusan, i)).filter(Boolean)
       : [];
+    // jd = indeks jobdesc (deskripsi jabatan); -1 = tidak ada.
+    const deskripsi = row.jd != null && row.jd >= 0
+      ? (at(dict.jobdesc, row.jd) || at(dict.deskripsi, row.jd))
+      : '';
+    // lokasiInfo[l] = {prov: indeks provinsi, kab: ...}; prov memetakan ke daftar PROVINSI 39 nama.
+    const provIdx = Array.isArray(lokasiInfo) && lokasiInfo[row.l] ? toNum(lokasiInfo[row.l].prov, -1) : -1;
+    const provinsi = provIdx >= 0 && provIdx < PROVINSI.length ? PROVINSI[provIdx] : deriveProvinsi(lokasi);
+    const seleksi = at(dict.events?.map((e: any) => (typeof e === 'string' ? e : e?.nama || '')), row.e);
     return {
       id: clean(row.id) || `f-${row.jf}-${row.i}-${row.l}`,
       jabatan, instansi, lokasi,
-      provinsi: deriveProvinsi(lokasi),
+      provinsi,
       pengadaan: at(dict.pengadaan, row.p) || 'CPNS',
-      jenis: titleCase(at(dict.jenis, row.j) || 'Umum'),
+      jenis: at(dict.jenis, row.jf) || 'Umum',
       kebutuhan: toNum(row.n, 1),
       usiaMin: uMin, usiaMax: uMax, gajiMin: gMin, gajiMax: gMax,
       butuhStr: row.str === true,
       jurusan, pendidikan: jurusan,
-      deskripsi: at(dict.deskripsi, row.jd >= 0 ? row.jd : -1),
+      deskripsi,
       persyaratan: Array.isArray(row.req)
         ? row.req.map((r: any) => at(dict.persyaratan, Array.isArray(r) ? r[0] : r)).filter(Boolean)
         : [],
       dokumen: [],
       ketentuan: { 'Butuh STR': row.str === true ? 'Diperlukan' : 'Tidak perlu' },
+      seleksi: seleksi || undefined,
     };
   }
   // Bentuk objek biasa dari BKN.
@@ -124,7 +140,7 @@ export function normalizeRow(row: any, dict: any = {}): Formasi | null {
   return null;
 }
 
-export function normalizeDataset(spf: any, tahapanRaw: any): { formasi: Formasi[]; tahapan: Tahapan[] } {
+export function normalizeDataset(spf: any, tahapanRaw: any, lokasiInfo: any[] = []): { formasi: Formasi[]; tahapan: Tahapan[] } {
   const formasi: Formasi[] = [];
   const dict = spf?.dict || null;
   const rows: any[] = Array.isArray(spf)
@@ -134,10 +150,28 @@ export function normalizeDataset(spf: any, tahapanRaw: any): { formasi: Formasi[
     : Array.isArray(spf?.formasi) ? spf.formasi
     : [];
   for (const r of rows) {
-    const f = normalizeRow(r, dict);
+    const f = normalizeRow(r, dict, lokasiInfo);
     if (f) formasi.push(f);
   }
   const tahapan: Tahapan[] = [];
+  // Bentuk januy: {rekrutmen: [{event, pengadaan, instansi, tahapan: [{nama, mulai, akhir}]}]}
+  if (tahapanRaw && Array.isArray(tahapanRaw.rekrutmen)) {
+    for (const rec of tahapanRaw.rekrutmen) {
+      const seleksi = clean(rec?.event || rec?.pengadaan || 'CPNS 2026');
+      (Array.isArray(rec?.tahapan) ? rec.tahapan : []).forEach((t: any, i: number) => {
+        if (t && typeof t === 'object') {
+          tahapan.push({
+            no: i + 1,
+            nama: clean(t.nama || t.nama_tahapan || `Tahap ${i + 1}`),
+            mulai: clean(String(t.mulai || t.tanggal_mulai || '').slice(0, 10)),
+            selesai: clean(String(t.akhir || t.selesai || t.tanggal_selesai || '').slice(0, 10)),
+            seleksi,
+          });
+        }
+      });
+    }
+    return { formasi, tahapan };
+  }
   const tRows: any[] = Array.isArray(tahapanRaw)
     ? tahapanRaw
     : Array.isArray(tahapanRaw?.data) ? tahapanRaw.data
@@ -190,14 +224,20 @@ async function fetchJsonWithRetry(url: string, label: string): Promise<any> {
 declare global { var __myformasi: Dataset | undefined; }
 function readSnapshotFile(): Dataset | null {
   try {
-    if (fs.existsSync(SNAPSHOT_PATH)) return JSON.parse(fs.readFileSync(SNAPSHOT_PATH, 'utf-8'));
+    // Utama: snapshot terkompresi (2,3 MB, ikut ter-commit ke GitHub).
+    if (fs.existsSync(SNAPSHOT_PATH)) {
+      const raw = zlib.gunzipSync(fs.readFileSync(SNAPSHOT_PATH));
+      return JSON.parse(raw.toString('utf-8'));
+    }
+    // Warisan: snapshot JSON polos (tidak lagi dipakai di repo).
+    if (fs.existsSync(SNAPSHOT_PATH_PLAIN)) return JSON.parse(fs.readFileSync(SNAPSHOT_PATH_PLAIN, 'utf-8'));
   } catch { /* abaikan */ }
   return null;
 }
 function writeSnapshotFile(ds: Dataset) {
   try {
     fs.mkdirSync(path.dirname(SNAPSHOT_PATH), { recursive: true });
-    fs.writeFileSync(SNAPSHOT_PATH, JSON.stringify(ds));
+    fs.writeFileSync(SNAPSHOT_PATH, zlib.gzipSync(JSON.stringify(ds), { level: 9 }));
   } catch { /* Vercel read-only di sebagian path — cache memori tetap jalan */ }
 }
 
@@ -231,7 +271,7 @@ export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta
       totalKebutuhan: formasi.reduce((a, f) => a + f.kebutuhan, 0),
       totalInstansi: new Set(formasi.map((f) => f.instansi)).size,
       sourceUrl: SOURCE_URL, lastSyncStatus: 'ok', lastError: null,
-      lastAttemptAt: now, sampleMode: false,
+      lastAttemptAt: now, sampleMode: false, datasetOrigin: 'bkn-live', snapshotNote: null,
     };
     const ds: Dataset = { formasi, tahapan, meta };
     globalThis.__myformasi = ds;
@@ -247,6 +287,40 @@ export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta
     }
     return { ok: false, error: msg };
   }
+}
+
+/**
+ * Impor snapshot yang sudah diambil sebelumnya (mis. snapshot terakhir yang
+ * berhasil saat API BKN sedang 502) menjadi dataset aktif dan simpan ke
+ * data/snapshot.json. Dipakai sekali saat menyiapkan proyek, bukan saat runtime.
+ * origin 'januy-snapshot' = data BKN yang disnapshoot terakhir kali berhasil,
+ * BUKAN hasil sync live terbaru — UI wajib menuliskannya dengan jujur.
+ */
+export function importSnapshot(
+  spf: any,
+  tahapanRaw: any,
+  origin: 'bkn-live' | 'januy-snapshot',
+): { ok: boolean; error?: string; meta?: DatasetMeta } {
+  const now = new Date().toISOString();
+  const fetchedAt = clean(spf?.fetchedAt) || clean(tahapanRaw?.fetchedAt) || now;
+  const sourceUrl = clean(spf?.source) || SOURCE_URL;
+  const { formasi, tahapan } = normalizeDataset(spf, tahapanRaw, Array.isArray(spf?.lokasiInfo) ? spf.lokasiInfo : []);
+  if (formasi.length === 0) return { ok: false, error: 'Snapshot tidak berisi formasi (payload kosong)' };
+  const note = origin === 'januy-snapshot'
+    ? `Dataset sementara dari snapshot terakhir yang berhasil (diambil ${fetchedAt}) — bukan hasil sync live terbaru, karena server BKN sedang gangguan.`
+    : null;
+  const meta: DatasetMeta = {
+    fetchedAt, importedAt: now,
+    totalFormasi: formasi.length,
+    totalKebutuhan: formasi.reduce((a, f) => a + f.kebutuhan, 0),
+    totalInstansi: new Set(formasi.map((f) => f.instansi)).size,
+    sourceUrl, lastSyncStatus: 'ok', lastError: null,
+    lastAttemptAt: now, sampleMode: false, datasetOrigin: origin, snapshotNote: note,
+  };
+  const ds: Dataset = { formasi, tahapan, meta };
+  globalThis.__myformasi = ds;
+  writeSnapshotFile(ds);
+  return { ok: true, meta };
 }
 
 export function getCachedDataset(): Dataset {

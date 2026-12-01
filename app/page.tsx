@@ -8,12 +8,21 @@ type Formasi = {
   jurusan: string[]; pendidikan: string[]; deskripsi: string; persyaratan: string[];
   dokumen: string[]; ketentuan: Record<string, string>; isSample?: boolean;
 };
-type Meta = { fetchedAt: string | null; importedAt: string | null; totalFormasi: number; totalKebutuhan: number; totalInstansi: number; sourceUrl: string; lastSyncStatus: string; lastError: string | null; lastAttemptAt: string | null; sampleMode: boolean; stale?: boolean; };
+type Meta = { fetchedAt: string | null; importedAt: string | null; totalFormasi: number; totalKebutuhan: number; totalInstansi: number; sourceUrl: string; lastSyncStatus: string; lastError: string | null; lastAttemptAt: string | null; sampleMode: boolean; stale?: boolean; datasetOrigin?: string; snapshotNote?: string | null; };
 type SuggestItem = { label: string; count: number };
 type SuggestGroup = { key: string; label: string; items: SuggestItem[] };
 
 const fmtRp = (n: number | null) => n == null ? '–' : n >= 1_000_000 ? `Rp${(n / 1_000_000).toFixed(2).replace('.', ',')} jt` : `Rp${n.toLocaleString('id-ID')}`;
 const fmtDate = (s: string | null) => { if (!s) return '–'; try { return new Date(s).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return s; } };
+
+// Ikon garis (SVG) — tanpa emoji, seperti bottom nav di versi Muse.
+const IcSearch = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg>);
+const IcCap = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 9l10-5 10 5-10 5L2 9z" /><path d="M6 11.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5" /><line x1="22" y1="9" x2="22" y2="15" /></svg>);
+const IcChev = () => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 9l5-5 5 5" /><path d="M7 15l5 5 5-5" /></svg>);
+const IcChart = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="5" y1="20" x2="5" y2="12" /><line x1="12" y1="20" x2="12" y2="5" /><line x1="19" y1="20" x2="19" y2="9" /></svg>);
+const IcCal = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="5" width="18" height="16" rx="2" /><line x1="3" y1="10" x2="21" y2="10" /><line x1="8" y1="3" x2="8" y2="7" /><line x1="16" y1="3" x2="16" y2="7" /></svg>);
+const IcCols = () => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="10" y="4" width="5" height="16" rx="1" /><rect x="17" y="4" width="4" height="16" rx="1" /></svg>);
+const IcStar = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" style={{ verticalAlign: '-2px' }}><polygon points="12 2 15 9 22 9 17 14 19 21 12 17 5 21 7 14 2 9 9 9" /></svg>);
 
 export default function Home() {
   const [tab, setTab] = useState<'cari' | 'angka' | 'kalender' | 'adu'>('cari');
@@ -51,13 +60,15 @@ export default function Home() {
   const [syncMsg, setSyncMsg] = useState('');
   const [instansiList, setInstansiList] = useState<string[]>([]);
   const [provinsiList, setProvinsiList] = useState<string[]>([]);
+  const [totalJurusan, setTotalJurusan] = useState<number | null>(null);
+  const [totalLokasi, setTotalLokasi] = useState<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const jurRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try { setFav(JSON.parse(localStorage.getItem('myformasi-fav') || '[]')); } catch {}
     fetch('/api/status').then((r) => r.json()).then(setMeta).catch(() => {});
-    fetch('/api/analitik').then((r) => r.json()).then((d) => { setAnalitik(d); setInstansiList((d.perInstansi || []).map((x: any) => x.label)); setProvinsiList((d.perProvinsi || []).map((x: any) => x.label)); }).catch(() => {});
+    fetch('/api/analitik').then((r) => r.json()).then((d) => { setAnalitik(d); setInstansiList((d.perInstansi || []).map((x: any) => x.label)); setProvinsiList((d.perProvinsi || []).map((x: any) => x.label)); setTotalJurusan(typeof d.totalJurusan === 'number' ? d.totalJurusan : null); setTotalLokasi(typeof d.totalLokasi === 'number' ? d.totalLokasi : null); }).catch(() => {});
     fetch('/api/linimasa').then((r) => r.json()).then((d) => setTahapan(d.tahapan || [])).catch(() => {});
   }, []);
   useEffect(() => { try { localStorage.setItem('myformasi-fav', JSON.stringify(fav)); } catch {} }, [fav]);
@@ -151,32 +162,33 @@ export default function Home() {
     <div>
       <header className="topbar">
         <div className="brand"><span className="m-badge">M</span><span>My<em>FORMASI</em></span></div>
-        <span className="mono" style={{ fontSize: 13 }}>Sumber: SSCASN BKN</span>
-        <span style={{ flex: 1 }} />
-        <button className="btn small" onClick={() => { setShowFavOnly(!showFavOnly); setTab('cari'); }}>
-          Simpanan ({fav.length})
-        </button>
-        <button className="btn small" onClick={doSync} disabled={syncing}>{syncing ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}</button>
-        <a className="btn primary small" href="https://sscasn.bkn.go.id/daftar-formasi/" target="_blank" rel="noreferrer">Daftar Resmi di BKN</a>
+        <div className="top-actions">
+          <button className="btn small" onClick={() => { setShowFavOnly(!showFavOnly); setTab('cari'); }}>
+            <IcStar /> Simpanan ({fav.length})
+          </button>
+          <a className="btn primary small" href="https://sscasn.bkn.go.id/daftar-formasi/" target="_blank" rel="noreferrer">Daftar Resmi di BKN</a>
+        </div>
       </header>
 
       <div className="wrap">
-        <div className="hero">
-          <span className="stamp">DATA RESMI SSCASN · BKN</span>
-          <h1>Jelajah formasi CASN 2026</h1>
-          <p style={{ margin: '6px 0' }}>Cari, saring, simpan, dan bandingkan formasi. Data diambil langsung dari API resmi BKN oleh server MyFORMASI.</p>
-          <div className="stats">
-            <div className="stat"><b>{meta ? meta.totalFormasi.toLocaleString('id-ID') : '…'}</b>Formasi</div>
-            <div className="stat"><b>{meta ? meta.totalKebutuhan.toLocaleString('id-ID') : '…'}</b>Kebutuhan</div>
-            <div className="stat"><b>{meta ? meta.totalInstansi : '…'}</b>Instansi</div>
-            <div className="stat"><b>{meta ? fmtDate(meta.importedAt) : '…'}</b>Data per</div>
-          </div>
-          <p className="note">Sync terakhir: {meta ? fmtDate(meta.importedAt) : '–'} · Sumber: {meta?.sourceUrl || 'https://sscasn.bkn.go.id/daftar-formasi/'}</p>
+        {/* Strip statistik seperti versi Muse — tanpa hero besar. */}
+        <div className="statstrip" aria-label="Ringkasan data">
+          <div><b>{meta?.sampleMode ? '–' : (meta ? meta.totalFormasi.toLocaleString('id-ID') : '…')}</b><span>FORMASI</span></div>
+          <div><b>{meta?.sampleMode ? '–' : (meta ? meta.totalKebutuhan.toLocaleString('id-ID') : '…')}</b><span>KEBUTUHAN</span></div>
+          <div><b>{meta?.sampleMode ? '–' : (totalJurusan != null ? totalJurusan.toLocaleString('id-ID') : '…')}</b><span>JURUSAN</span></div>
+          <div><b>{meta?.sampleMode ? '–' : (totalLokasi != null ? totalLokasi.toLocaleString('id-ID') : '…')}</b><span>LOKASI PENEMPATAN</span></div>
+        </div>
+        <div className="sync-row">
+          <button className="btn small" onClick={doSync} disabled={syncing}>{syncing ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}</button>
+          <span className="note">Data per: {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'} · Sumber: {meta?.datasetOrigin === 'januy-snapshot' ? 'Snapshot SSCASN BKN' : 'SSCASN BKN'} · Sync terakhir: {meta ? fmtDate(meta.importedAt) : '–'}</span>
         </div>
 
         {syncMsg && <div className="banner">{syncMsg}</div>}
+        {meta && !meta.sampleMode && meta.datasetOrigin === 'januy-snapshot' && (
+          <div className="banner"><b>Dataset sementara dari snapshot terakhir yang berhasil.</b> {meta.snapshotNote || ''} Data diambil {meta.fetchedAt ? fmtDate(meta.fetchedAt) : '—'} dari SSCASN BKN — ini bukan hasil sync live terbaru, karena server BKN sedang gangguan. Tekan <b>Sinkronkan Sekarang</b> untuk mencoba sync langsung dari BKN.</div>
+        )}
         {meta?.sampleMode && (
-          <div className="banner sample"><b>DATA CONTOH.</b> Server BKN sedang tidak bisa dijangkau, jadi yang tampil di bawah ini hanya 6 formasi contoh untuk melihat tampilan. Bukan data asli. {meta.lastError || ''}</div>
+          <div className="banner sample"><b>DATA CONTOH — BUKAN DATA ASLI.</b> Server BKN sedang tidak bisa dijangkau (HTTP 502), jadi data asli belum bisa di-sync. Yang tampil di bawah ini hanya 6 formasi contoh untuk melihat tampilan. Tekan <b>Sinkronkan Sekarang</b> untuk mencoba lagi — begitu BKN pulih, data asli akan menggantikan contoh ini. {meta.lastError || ''}</div>
         )}
         {meta && !meta.sampleMode && meta.stale && (
           <div className="banner err"><b>Data mungkin tidak terbaru.</b> Sinkronisasi terakhir gagal: {meta.lastError || 'coba lagi beberapa menit lagi.'} Data lama tetap ditampilkan.</div>
@@ -185,11 +197,13 @@ export default function Home() {
         {tab === 'cari' && (
           <>
             <div className="search-card">
-              <span className="stamp">ARSIP PENCARIAN — ISI SEKALI, SIFTING SENDIRI</span>
+              <span className="stamp stamp-yellow">ARSIP PENCARIAN — ISI SEKALI, SIFTING SENDIRI</span>
               <div style={{ marginTop: 12 }}>
                 <label>KATA KUNCI</label>
                 <div className="search-row">
-                  <input ref={searchRef} value={q} placeholder="Cari jabatan, instansi, jurusan, atau lokasi…" aria-label="Cari formasi"
+                  <div className="search-input-wrap">
+                    <span className="search-ic"><IcSearch /></span>
+                    <input ref={searchRef} value={q} placeholder="Cari jabatan, instansi, jurusan, atau lokasi…" aria-label="Cari formasi"
                     onChange={(e) => setQ(e.target.value)}
                     onFocus={() => { if (saran.length) setSaranOpen(true); }}
                     onBlur={() => setTimeout(() => setSaranOpen(false), 150)}
@@ -199,6 +213,8 @@ export default function Home() {
                       if (e.key === 'Enter' && flatSaran[saranIdx]) { e.preventDefault(); applySaran(flatSaran[saranIdx].group.key, flatSaran[saranIdx].item.label); }
                       if (e.key === 'Escape') setSaranOpen(false);
                     }} />
+                    <button type="button" className="slash-key" aria-label="Fokus ke pencarian" onPointerDown={(e) => { e.preventDefault(); searchRef.current?.focus(); }} onClick={() => searchRef.current?.focus()}>/</button>
+                  </div>
                   {saranOpen && flatSaran.length > 0 && (
                     <div className="suggest" role="listbox">
                       {saran.map((g) => (
@@ -228,16 +244,20 @@ export default function Home() {
               <div style={{ marginTop: 14 }}>
                 <label>JURUSANKU</label>
                 <div className="search-row">
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', border: '2px solid #8a7a5c', borderRadius: 10, padding: 6, marginTop: 6 }}>
-                    {jurusan.map((j) => (
-                      <span key={j} className="chip">{j}<button type="button" aria-label={`Hapus ${j}`} onClick={() => setJurusan(jurusan.filter((x) => x !== j))}>×</button></span>
-                    ))}
-                    <input ref={jurRef} value={jurInput} placeholder="Tambah jurusan…" aria-label="Tambah jurusan"
-                      style={{ border: 0, flex: 1, minWidth: 140, margin: 0 }}
-                      onChange={(e) => setJurInput(e.target.value)}
-                      onFocus={() => { if (jurSaran.length) setJurOpen(true); }}
-                      onBlur={() => setTimeout(() => setJurOpen(false), 150)}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && jurSaran[0]) { e.preventDefault(); const v = jurSaran[0].label; if (!jurusan.includes(v)) setJurusan([...jurusan, v]); setJurInput(''); setJurOpen(false); } }} />
+                  <div className="jur-box">
+                    <span className="jur-ic"><IcCap /></span>
+                    <div className="jur-chips">
+                      {jurusan.map((j) => (
+                        <span key={j} className="chip">{j}<button type="button" aria-label={`Hapus ${j}`} onClick={() => setJurusan(jurusan.filter((x) => x !== j))}>×</button></span>
+                      ))}
+                      <input ref={jurRef} value={jurInput} placeholder="Tambah jurusan…" aria-label="Tambah jurusan"
+                        style={{ border: 0, flex: 1, minWidth: 140, margin: 0 }}
+                        onChange={(e) => setJurInput(e.target.value)}
+                        onFocus={() => { if (jurSaran.length) setJurOpen(true); }}
+                        onBlur={() => setTimeout(() => setJurOpen(false), 150)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' && jurSaran[0]) { e.preventDefault(); const v = jurSaran[0].label; if (!jurusan.includes(v)) setJurusan([...jurusan, v]); setJurInput(''); setJurOpen(false); } }} />
+                    </div>
+                    <span className="jur-chev"><IcChev /></span>
                   </div>
                   {jurOpen && jurSaran.length > 0 && (
                     <div className="suggest">
@@ -261,9 +281,9 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="note" style={{ border: '2px dashed #8a7a5c', borderRadius: 10, padding: 12, marginBottom: 12 }}>
-              <b>MyFORMASI</b> adalah arsip independen bikinan Alfin — bukan situs resmi BKN. Datanya bersumber dari SSCASN BKN, pendaftaran tetap hanya lewat jalur resmi.
-              {' '}Kontak &amp; update: <a href="https://www.instagram.com/alf.insr" target="_blank" rel="noreferrer">Instagram @alf.insr</a>
+            <div className="note disclaimer">
+              <span>✦ <b>MyFORMASI</b> adalah arsip independen bikinan Alfin — bukan situs resmi BKN. Datanya bersumber dari SSCASN BKN, pendaftaran tetap hanya lewat jalur resmi.</span>
+              <div className="contact">Kontak &amp; update: <a href="https://www.instagram.com/alf.insr" target="_blank" rel="noreferrer">Instagram @alf.insr</a></div>
             </div>
 
             <div className="shortcuts">
@@ -280,7 +300,7 @@ export default function Home() {
               </select>
             </div>
 
-            <h2 style={{ fontSize: 26, margin: '8px 0' }}>{total.toLocaleString('id-ID')} formasi <span className="note">· {totalKeb.toLocaleString('id-ID')} kebutuhan</span></h2>
+            <h2 className="total-head">{meta?.sampleMode ? 'Data asli belum tersedia' : `${total.toLocaleString('id-ID')} formasi`} <span className="note">· {meta?.sampleMode ? 'hanya 6 formasi contoh' : `${totalKeb.toLocaleString('id-ID')} kebutuhan`}</span></h2>
 
             <div className="main">
               <aside className="filters">
@@ -317,7 +337,23 @@ export default function Home() {
                 {!loading && items.length === 0 && (
                   <div className="card"><b>Tidak ada formasi yang cocok.</b><p className="note">Coba hapus satu filter atau jurusan.</p><button className="btn" onClick={resetAll}>Reset semua filter</button></div>
                 )}
-                {items.map((f) => {
+                {meta?.sampleMode && !loading && (
+                  <div className="sample-notice">
+                    <h2>Data asli belum tersedia</h2>
+                    <p>Server BKN sedang gangguan (HTTP 502), jadi data asli 22.212 formasi belum bisa di-sync. Daftar di bawah ini <b>bukan</b> data asli — hanya 6 formasi contoh untuk melihat tampilan kartu, filter, dan tombol banding.</p>
+                    <p>Tekan <b>Sinkronkan Sekarang</b> di atas untuk mencoba lagi. Begitu BKN pulih, data asli akan menggantikan contoh ini secara otomatis.</p>
+                    <button className="btn primary" onClick={doSync} disabled={syncing}>{syncing ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}</button>
+                    <details style={{ marginTop: 14 }}>
+                      <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Lihat contoh tampilan kartu (6 formasi contoh)</summary>
+                      <ul style={{ marginTop: 8 }}>
+                        {items.map((f) => (
+                          <li key={f.id}>{f.jabatan} — {f.instansi} <span className="badge">CONTOH</span></li>
+                        ))}
+                      </ul>
+                    </details>
+                  </div>
+                )}
+                {!meta?.sampleMode && items.map((f) => {
                   const isCmp = cmp.some((x) => x.id === f.id);
                   const isFav = fav.includes(f.id);
                   const cocok = jurusan.filter((j) => f.jurusan.some((x) => x.toLowerCase().includes(j.toLowerCase())));
@@ -345,11 +381,13 @@ export default function Home() {
                     </article>
                   );
                 })}
-                <div className="pagination">
-                  <button className="btn small" disabled={page <= 1} onClick={() => load(page - 1)}>Sebelumnya</button>
-                  <span>Halaman {page} dari {totalPages} · Menampilkan {items.length} dari {total.toLocaleString('id-ID')}</span>
-                  <button className="btn small" disabled={page >= totalPages} onClick={() => load(page + 1)}>Berikutnya</button>
-                </div>
+                {!meta?.sampleMode && (
+                  <div className="pagination">
+                    <button className="btn small" disabled={page <= 1} onClick={() => load(page - 1)}>Sebelumnya</button>
+                    <span>Halaman {page} dari {totalPages} · Menampilkan {items.length} dari {total.toLocaleString('id-ID')}</span>
+                    <button className="btn small" disabled={page >= totalPages} onClick={() => load(page + 1)}>Berikutnya</button>
+                  </div>
+                )}
               </section>
             </div>
 
@@ -434,10 +472,10 @@ export default function Home() {
       </div>
 
       <nav className="bottomnav">
-        <button className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}>Cari</button>
-        <button className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}>Angka</button>
-        <button className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}>Kalender</button>
-        <button className={tab === 'adu' ? 'active' : ''} onClick={() => setTab('adu')}>Adu ({cmp.length}/4)</button>
+        <button className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}><IcSearch />Cari</button>
+        <button className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}><IcChart />Angka</button>
+        <button className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}><IcCal />Kalender</button>
+        <button className={tab === 'adu' ? 'active' : ''} onClick={() => setTab('adu')}><IcCols />Adu ({cmp.length}/4)</button>
       </nav>
 
       {detail && (

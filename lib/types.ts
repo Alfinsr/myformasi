@@ -35,7 +35,7 @@ export interface Tahapan {
 }
 
 export interface DatasetMeta {
-  fetchedAt: string | null; // waktu data diambil dari BKN (ISO)
+  fetchedAt: string | null; // waktu data diambil dari sumber (ISO)
   importedAt: string | null;
   totalFormasi: number;
   totalKebutuhan: number;
@@ -45,6 +45,10 @@ export interface DatasetMeta {
   lastError: string | null;
   lastAttemptAt: string | null;
   sampleMode: boolean;
+  /** Asal dataset: 'bkn-live' = sync langsung dari API BKN; 'januy-snapshot' = snapshot terakhir yang berhasil (BKN sedang 502 saat diambil). */
+  datasetOrigin?: 'bkn-live' | 'januy-snapshot';
+  /** Penjelasan jujur untuk UI saat datasetOrigin = 'januy-snapshot'. */
+  snapshotNote?: string | null;
 }
 
 export interface Dataset {

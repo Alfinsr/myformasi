@@ -19,11 +19,14 @@ export async function GET() {
   const median = gaji.length ? gaji[Math.floor(gaji.length / 2)] : null;
   const jurusan = new Map<string, number>();
   for (const f of ds.formasi) for (const j of f.jurusan) jurusan.set(j, (jurusan.get(j) || 0) + 1);
+  const totalLokasi = new Set(ds.formasi.map((f) => f.lokasi)).size;
   return NextResponse.json({
     meta: ds.meta,
     totalFormasi: ds.meta.totalFormasi,
     totalKebutuhan: ds.meta.totalKebutuhan,
     totalInstansi: ds.meta.totalInstansi,
+    totalJurusan: jurusan.size,
+    totalLokasi,
     medianGaji: median,
     adaGaji: gaji.length,
     butuhStr: ds.formasi.filter((f) => f.butuhStr).length,

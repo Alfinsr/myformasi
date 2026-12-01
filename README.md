@@ -18,6 +18,8 @@ Tema dark retro, dibuat oleh Alfin — Instagram [@alf.insr](https://www.instagr
 
 Data formasi disinkronkan dari sumber resmi SSCASN BKN dan diperbarui secara berkala. MyFORMASI bukan situs resmi BKN — pendaftaran tetap hanya lewat jalur resmi SSCASN.
 
+Proyek ini sudah berisi dataset asli: **22.212 formasi / 137.822 kebutuhan / 22 instansi**, diambil dari SSCASN BKN pada 1 Des 2026, 08:00 WIB dan disertakan sebagai `data/snapshot.json.gz`, supaya semua fitur langsung bisa dipakai tanpa menunggu sync pertama. Dataset ini adalah snapshot terakhir yang berhasil — bukan hasil sync live terbaru — karena API BKN sedang gangguan saat proyek ini dibuat. Begitu BKN pulih, tekan **Sinkronkan Sekarang** dan data asli terbaru akan menggantikannya secara otomatis.
+
 ## Deploy ke Vercel
 
 1. Upload isi proyek ini ke repo GitHub baru.
@@ -27,7 +29,7 @@ Data formasi disinkronkan dari sumber resmi SSCASN BKN dan diperbarui secara ber
 
 ### Sinkronisasi berkala
 
-Cron di dalam `vercel.json` sengaja dikosongkan, karena plan Vercel Hobby hanya mengizinkan cron 1x sehari dan menolak cron tiap jam. Untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam.
+`vercel.json` sengaja dikosongkan, karena plan Vercel Hobby hanya mengizinkan cron 1x sehari dan menolak cron tiap jam. Untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam. Cron tiap jam di Vercel butuh plan Pro.
 
 Tombol "Sinkronkan Sekarang" di header juga bisa dipakai kapan saja untuk memperbarui data secara manual.
 
