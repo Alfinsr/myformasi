@@ -165,7 +165,9 @@ footer { border-top: 1px solid #e5e7eb; margin-top: 24px; padding: 20px 16px; te
 }
 /* Kepala kartu: logo instansi bulat + judul + bintang kanan, seperti referensi. */
 .card-head { display: flex; align-items: flex-start; gap: 10px; }
-.inst-logo { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 50%; background: #fef3c7; color: #92400e; border: 1px solid #fde68a; display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+.inst-logo { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 50%; background: #fff; color: #92400e; border: 1px solid #e5e7eb; display: grid; place-items: center; font-weight: 800; font-size: 15px; overflow: hidden; padding: 3px; }
+.inst-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.inst-logo.sm { width: 26px; height: 26px; font-size: 12px; padding: 2px; }
 .card-title { flex: 1 1 auto; min-width: 0; }
 .card-title h3 { margin: 0; }
 .fav-star { background: none; border: 0; cursor: pointer; font-size: 19px; color: #9ca3af; padding: 0 2px; line-height: 1; flex: 0 0 auto; }

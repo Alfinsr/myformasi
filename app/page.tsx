@@ -1,5 +1,21 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { logoFor } from '../lib/logos';
+
+// Logo instansi asli; kalau file tidak ada / gagal dimuat, kembali ke
+// lingkaran huruf awal yang rapi — jangan sampai gambar rusak tampil.
+function InstLogo({ instansi, size }: { instansi: string; size?: 'sm' }) {
+  const src = logoFor(instansi);
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) {
+    return <span className={`inst-logo${size === 'sm' ? ' sm' : ''}`} aria-hidden="true">{instansi.trim().charAt(0)}</span>;
+  }
+  return (
+    <span className={`inst-logo${size === 'sm' ? ' sm' : ''}`} aria-hidden="true">
+      <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />
+    </span>
+  );
+}
 
 type Formasi = {
   id: string; jabatan: string; instansi: string; lokasi: string; provinsi: string;
@@ -429,7 +445,7 @@ export default function Home() {
                   return (
                     <article key={f.id} className={`card ${isCmp ? 'sel' : ''}`}>
                       <div className="card-head">
-                        <span className="inst-logo" aria-hidden="true">{f.instansi.charAt(0)}</span>
+                        <InstLogo instansi={f.instansi} />
                         <div className="card-title">
                           <div className="card-inst">{f.instansi}</div>
                           <h3><a onClick={() => setDetail(f)}>{f.jabatan}</a></h3>
@@ -504,6 +520,7 @@ export default function Home() {
                         <button key={x.label} type="button" className="rank-row" title={`${x.label} — ${val.toLocaleString('id-ID')} ${analitikMode}`}
                           onClick={() => { if (!instansi.includes(x.label)) setInstansi([...instansi, x.label]); setTab('cari'); }}>
                           <span className="rank-num">{i + 1}</span>
+                          <InstLogo instansi={x.label} size="sm" />
                           <span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{val.toLocaleString('id-ID')} <span className="rank-share">· {share.toFixed(1)}%</span></span></span><span className="bar"><span style={{ width: `${Math.max(2, (val / max) * 100)}%` }} /></span></span>
                         </button>
                       );
@@ -770,7 +787,7 @@ export default function Home() {
                   <table className="cmp cmp2">
                     <thead><tr><th>Atribut</th>{cmp.map((f) => (
                       <th key={f.id}>
-                        <span className="inst-logo" aria-hidden="true">{f.instansi.trim().charAt(0)}</span>
+                        <InstLogo instansi={f.instansi} />
                         <span className="cmp2-title">{f.jabatan}</span>
                         <span className="note">{f.instansi} · {f.lokasi}</span>
                         <span className="cmp2-badges"><span className="badge badge-cpns">{f.pengadaan}</span><span className="badge">{f.jenis}</span></span>
