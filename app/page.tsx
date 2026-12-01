@@ -76,6 +76,8 @@ export default function Home() {
   const [detail, setDetail] = useState<Formasi | null>(null);
   const [fav, setFav] = useState<string[]>([]);
   const [cmp, setCmp] = useState<Formasi[]>([]);
+  const [sorotDiff, setSorotDiff] = useState(false);
+  const [salinanAdu, setSalinanAdu] = useState('');
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [analitik, setAnalitik] = useState<any>(null);
@@ -217,7 +219,7 @@ export default function Home() {
       <div className="wrap">
         {syncMsg && <div className="banner">{syncMsg}</div>}
         {meta && !meta.sampleMode && meta.datasetOrigin === 'januy-snapshot' && (
-          <div className="banner"><b>Dataset sementara dari snapshot terakhir yang berhasil.</b> {meta.snapshotNote || ''} Data diambil {meta.fetchedAt ? fmtDate(meta.fetchedAt) : '—'} dari SSCASN BKN — ini bukan hasil sync live terbaru, karena server BKN sedang gangguan. Tekan <b>Sinkronkan Sekarang</b> untuk mencoba sync langsung dari BKN.</div>
+          <div className="banner"><b>Dataset sementara dari snapshot terakhir yang berhasil</b> — bukan hasil sync live terbaru, karena server BKN sedang gangguan. Data diambil {meta.fetchedAt ? fmtDate(meta.fetchedAt) : '—'} dari SSCASN BKN. Tekan <b>Sinkronkan Sekarang</b> untuk mencoba sync langsung dari BKN.</div>
         )}
         {meta?.sampleMode && (
           <div className="banner sample"><b>DATA CONTOH — BUKAN DATA ASLI.</b> Server BKN sedang tidak bisa dijangkau (HTTP 502), jadi data asli belum bisa di-sync. Yang tampil di bawah ini hanya 6 formasi contoh untuk melihat tampilan. Tekan <b>Sinkronkan Sekarang</b> untuk mencoba lagi — begitu BKN pulih, data asli akan menggantikan contoh ini. {meta.lastError || ''}</div>
@@ -708,29 +710,92 @@ export default function Home() {
         )}
 
 {tab === 'adu' && (
-          <section>
-            <h2>Bandingkan formasi</h2>
-            <p className="note">Pilih hingga 4 formasi dari daftar untuk melihatnya berdampingan. {cmp.length} / 4 terpilih.</p>
-            {cmp.length === 0 ? <p>Belum ada yang dipilih. Kembali ke Jelajah dan ketuk tombol “＋ Bandingkan Formasi Ini” di kartu formasi.</p> : (
+          <section className="adu">
+            <div className="adu-head">
+              <div>
+                <h2>Bandingkan formasi</h2>
+                <p className="note">Pilih hingga 4 formasi dari daftar untuk melihatnya berdampingan. {cmp.length} / 4 terpilih.</p>
+              </div>
+              <div className="adu-head-actions">
+                <label className="adu-toggle"><input type="checkbox" checked={sorotDiff} onChange={(e) => setSorotDiff(e.target.checked)} /> Sorot perbedaan</label>
+                {cmp.length > 0 && <button className="btn small" onClick={() => setCmp([])}>Kosongkan</button>}
+              </div>
+            </div>
+            {cmp.length === 0 ? <p>Belum ada yang dipilih. Kembali ke Jelajah dan ketuk tombol “＋ Bandingkan Formasi Ini” di kartu formasi.</p> : (() => {
+              const maxKeb = Math.max(...cmp.map((x) => x.kebutuhan));
+              const maxGaji = Math.max(...cmp.map((x) => x.gajiMin ?? 0));
+              const maxJur = Math.max(...cmp.map((x) => x.jurusan.length));
+              const skor = (f: Formasi) => {
+                const g = maxGaji > 0 && f.gajiMin ? f.gajiMin / maxGaji : 0;
+                const k = maxKeb > 0 ? f.kebutuhan / maxKeb : 0;
+                const j = jurusan.length > 0 ? f.jurusan.filter((x) => jurusan.some((m) => x.toLowerCase().includes(m.toLowerCase()) || m.toLowerCase().includes(x.toLowerCase()))).length / jurusan.length : 0;
+                return Math.round((g * 50 + k * 30 + j * 20) * 10) / 10;
+              };
+              const skorList = cmp.map((f) => ({ f, s: skor(f) })).sort((a, b) => b.s - a.s);
+              const juara = skorList[0];
+              const sama = (vals: unknown[]) => vals.every((v) => JSON.stringify(v) === JSON.stringify(vals[0]));
+              const rowCls = (vals: unknown[]) => sorotDiff ? (sama(vals) ? 'row-sama' : 'row-beda') : '';
+              const salinRingkasan = () => {
+                const txt = [`Adu formasi MyFORMASI (${cmp.length} formasi):`, ...cmp.map((f, i) => `${i + 1}. ${f.jabatan} — ${f.instansi} · ${f.lokasi} | ${f.pengadaan} · ${f.jenis} | Kebutuhan ${f.kebutuhan} | Usia ${f.usiaMin}–${f.usiaMax} th | Gaji ${fmtGajiRange(f.gajiMin, f.gajiMax)} | Skor ${skor(f)}`), `Rekomendasi: ${juara.f.jabatan} (${juara.f.instansi}) — skor ${juara.s}.`].join('\n');
+                try { navigator.clipboard.writeText(txt); setSalinanAdu('Ringkasan adu disalin.'); } catch { setSalinanAdu('Gagal menyalin — salin manual dari tabel.'); }
+                setTimeout(() => setSalinanAdu(''), 3000);
+              };
+              return (
               <>
-                <button className="btn small" onClick={() => setCmp([])}>Kosongkan</button>
+                <div className="adu-verdict">
+                  <div className="adu-verdict-top"><span className="adu-crown">★</span><div><h3>Paling direkomendasikan</h3><p className="note">Skor gabungan gaji, kebutuhan, dan kecocokan dengan Jurusanku.</p></div></div>
+                  <p className="adu-winner"><b>{juara.f.jabatan}</b> — {juara.f.instansi} · {juara.f.lokasi}</p>
+                  <div className="adu-scores">
+                    {skorList.map(({ f, s }) => (
+                      <div key={f.id} className="adu-score">
+                        <div className="adu-score-label"><span>{f.jabatan}</span><b>{s}</b></div>
+                        <div className="bar-mini"><span style={{ width: `${Math.min(100, s)}%` }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="adu-chips">
+                    {maxGaji > 0 && <span className="chip win">Gaji Tertinggi: {cmp.find((f) => f.gajiMin === maxGaji)?.jabatan}</span>}
+                    <span className="chip win">Kebutuhan Terbanyak: {cmp.find((f) => f.kebutuhan === maxKeb)?.jabatan} ({maxKeb.toLocaleString('id-ID')})</span>
+                    <span className="chip win">Jurusan Terbanyak: {cmp.find((f) => f.jurusan.length === maxJur)?.jabatan} ({maxJur})</span>
+                  </div>
+                  <div className="adu-verdict-actions">
+                    <button className="btn small" onClick={salinRingkasan}>Salin ringkasan adu</button>
+                    {salinanAdu && <span className="note">{salinanAdu}</span>}
+                  </div>
+                </div>
                 <div style={{ overflowX: 'auto', marginTop: 12 }}>
-                  <table className="cmp">
-                    <thead><tr><th>Atribut</th>{cmp.map((f) => <th key={f.id}>{f.jabatan}<br /><span className="note">{f.instansi} · {f.lokasi}</span></th>)}</tr></thead>
+                  <table className="cmp cmp2">
+                    <thead><tr><th>Atribut</th>{cmp.map((f) => (
+                      <th key={f.id}>
+                        <span className="inst-logo" aria-hidden="true">{f.instansi.trim().charAt(0)}</span>
+                        <span className="cmp2-title">{f.jabatan}</span>
+                        <span className="note">{f.instansi} · {f.lokasi}</span>
+                        <span className="cmp2-badges"><span className="badge badge-cpns">{f.pengadaan}</span><span className="badge">{f.jenis}</span></span>
+                      </th>))}</tr></thead>
                     <tbody>
-                      <tr><td>Pengadaan</td>{cmp.map((f) => <td key={f.id}>{f.pengadaan}</td>)}</tr>
-                      <tr><td>Jenis</td>{cmp.map((f) => <td key={f.id}>{f.jenis}</td>)}</tr>
-                      <tr><td>Kebutuhan</td>{cmp.map((f) => <td key={f.id}>{f.kebutuhan}{f.kebutuhan === Math.max(...cmp.map((x) => x.kebutuhan)) ? ' — Terbanyak' : ''}</td>)}</tr>
-                      <tr><td>Usia</td>{cmp.map((f) => <td key={f.id}>{f.usiaMin}–{f.usiaMax} th</td>)}</tr>
-                      <tr><td>Gaji</td>{cmp.map((f) => <td key={f.id}>{fmtGajiRange(f.gajiMin, f.gajiMax)}{f.gajiMin === Math.max(...cmp.map((x) => x.gajiMin ?? 0)) && f.gajiMin ? ' — Tertinggi' : ''}</td>)}</tr>
-                      <tr><td>Jurusan</td>{cmp.map((f) => <td key={f.id}>{f.jurusan.join(', ') || '–'}</td>)}</tr>
-                      <tr><td>Butuh STR</td>{cmp.map((f) => <td key={f.id}>{f.butuhStr ? 'Ya' : 'Tidak'}</td>)}</tr>
+                      <tr className={rowCls(cmp.map((f) => f.pengadaan))}><td>Pengadaan</td>{cmp.map((f) => <td key={f.id}>{f.pengadaan}</td>)}</tr>
+                      <tr className={rowCls(cmp.map((f) => f.jenis))}><td>Jenis</td>{cmp.map((f) => <td key={f.id}>{f.jenis}</td>)}</tr>
+                      <tr className={rowCls(cmp.map((f) => f.pendidikan.join('|')))}><td>Pendidikan</td>{cmp.map((f) => <td key={f.id}>{f.pendidikan.join(', ') || '–'}</td>)}</tr>
+                      <tr className={rowCls(cmp.map((f) => f.kebutuhan))}><td>Kebutuhan</td>{cmp.map((f) => (
+                        <td key={f.id}><b>{f.kebutuhan.toLocaleString('id-ID')}</b>{f.kebutuhan === maxKeb && <span className="win-pill">Terbanyak</span>}<span className="bar-mini"><span style={{ width: `${maxKeb ? (f.kebutuhan / maxKeb) * 100 : 0}%` }} /></span></td>))}</tr>
+                      <tr className={rowCls(cmp.map((f) => `${f.usiaMin}-${f.usiaMax}`))}><td>Usia</td>{cmp.map((f) => <td key={f.id}>{f.usiaMin}–{f.usiaMax} th</td>)}</tr>
+                      <tr className={rowCls(cmp.map((f) => f.gajiMin))}><td>Gaji</td>{cmp.map((f) => (
+                        <td key={f.id}><b>{fmtGajiRange(f.gajiMin, f.gajiMax)}</b>{f.gajiMin === maxGaji && f.gajiMin ? <span className="win-pill">Tertinggi</span> : null}<span className="bar-mini"><span style={{ width: `${maxGaji ? ((f.gajiMin ?? 0) / maxGaji) * 100 : 0}%` }} /></span></td>))}</tr>
+                      <tr className={rowCls(cmp.map((f) => f.jurusan.join('|')))}><td>Jurusan <span className="note">({maxJur} maks)</span></td>{cmp.map((f) => (
+                        <td key={f.id}><b>{f.jurusan.length} jurusan</b>{f.jurusan.length === maxJur && <span className="win-pill">Terbanyak</span>}<span className="cmp2-jurusan">{f.jurusan.slice(0, 4).join(', ')}{f.jurusan.length > 4 ? `, +${f.jurusan.length - 4} lagi` : ''}</span></td>))}</tr>
+                      <tr className={rowCls(cmp.map((f) => jurusan.length ? f.jurusan.filter((x) => jurusan.some((m) => x.toLowerCase().includes(m.toLowerCase()) || m.toLowerCase().includes(x.toLowerCase()))).length : '–'))}><td>Cocok dengan Jurusanku</td>{cmp.map((f) => {
+                        if (jurusan.length === 0) return <td key={f.id}><span className="note">Isi Jurusanku dulu di Jelajah.</span></td>;
+                        const cocok = f.jurusan.filter((x) => jurusan.some((m) => x.toLowerCase().includes(m.toLowerCase()) || m.toLowerCase().includes(x.toLowerCase())));
+                        return <td key={f.id}>{cocok.length > 0 ? <span className="cocok">✓ Cocok ({cocok.length}/{jurusan.length})</span> : <span className="tidak-cocok">✗ Tidak cocok</span>}<span className="cmp2-jurusan">{cocok.slice(0, 3).join(', ')}</span></td>;
+                      })}</tr>
+                      <tr className={rowCls(cmp.map((f) => f.butuhStr))}><td>Butuh STR</td>{cmp.map((f) => <td key={f.id}>{f.butuhStr ? 'Ya' : 'Tidak'}</td>)}</tr>
                       <tr><td>Aksi</td>{cmp.map((f) => <td key={f.id}><button className="btn small" onClick={() => setDetail(f)}>Lihat detail</button> <button className="btn small" onClick={() => setCmp(cmp.filter((x) => x.id !== f.id))}>Hapus</button></td>)}</tr>
                     </tbody>
                   </table>
                 </div>
               </>
-            )}
+              );
+            })()}
           </section>
         )}
       </div>
