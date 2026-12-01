@@ -483,6 +483,7 @@ export default function Home() {
                   <div className="angka-card"><span className="angka-label">Total formasi</span><b className="angka-num">{analitik.totalFormasi.toLocaleString('id-ID')}</b><span className="angka-sub">{analitik.totalInstansi} instansi</span></div>
                   <div className="angka-card"><span className="angka-label">Total kebutuhan</span><b className="angka-num">{analitik.totalKebutuhan.toLocaleString('id-ID')}</b><span className="angka-sub">kursi yang dibuka</span></div>
                   <div className="angka-card"><span className="angka-label">Median gaji (batas bawah)</span><b className="angka-num">{fmtRp(analitik.medianGaji)}</b><span className="angka-sub">dari {analitik.adaGaji.toLocaleString('id-ID')} formasi bergaji</span></div>
+                  <div className="angka-card"><span className="angka-label">Ada estimasi gaji</span><b className="angka-num">{analitik.adaGaji.toLocaleString('id-ID')}</b><span className="angka-sub">formasi dengan estimasi gaji</span></div>
                   <div className="angka-card"><span className="angka-label">Butuh STR</span><b className="angka-num">{analitik.butuhStr.toLocaleString('id-ID')}</b><span className="angka-sub">formasi mensyaratkan STR</span></div>
                 </div>
 
@@ -559,8 +560,8 @@ export default function Home() {
                   </div>
                   <div className="angka-panel">
                     <h3>Jurusan paling banyak diterima</h3>
-                    {(analitik.perJurusan || []).map((x: any, i: number) => {
-                      const max = Math.max(1, ...((analitik.perJurusan || []).map((y: any) => y.formasi)));
+                    {(analitik.perJurusan || []).slice(0, 10).map((x: any, i: number) => {
+                      const max = Math.max(1, ...((analitik.perJurusan || []).slice(0, 10).map((y: any) => y.formasi)));
                       return (
                         <button key={x.label} type="button" className="rank-row" title={`Filter jurusan ${x.label}`}
                           onClick={() => { if (!jurusan.includes(x.label)) setJurusan([...jurusan, x.label]); setTab('cari'); }}>
@@ -570,6 +571,61 @@ export default function Home() {
                       );
                     })}
                     <p className="note">Ketuk salah satu jurusan untuk langsung memfilter di Jelajah.</p>
+                  </div>
+                </div>
+
+                <div className="angka-cols">
+                  <div className="angka-panel">
+                    <h3>Per jenjang pendidikan</h3>
+                    <p className="note">Jenjang yang diterima tiap formasi — satu formasi bisa menerima beberapa jenjang.</p>
+                    {(analitik.perJenjang || []).map((x: any) => {
+                      const val = analitikMode === 'formasi' ? x.formasi : x.kebutuhan;
+                      const tot = analitikMode === 'formasi' ? analitik.totalFormasi : analitik.totalKebutuhan;
+                      const max = Math.max(1, ...((analitik.perJenjang || []).map((y: any) => analitikMode === 'formasi' ? y.formasi : y.kebutuhan)));
+                      return (
+                        <div key={x.label} className="rank-row static"><span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{val.toLocaleString('id-ID')} <span className="rank-share">· {((val / tot) * 100).toFixed(1)}%</span></span></span><span className="bar"><span style={{ width: `${Math.max(2, (val / max) * 100)}%` }} /></span></span></div>
+                      );
+                    })}
+                  </div>
+                  <div className="angka-panel">
+                    <h3>Jabatan terbanyak</h3>
+                    <p className="note">10 jabatan dengan {analitikMode === 'formasi' ? 'formasi' : 'kebutuhan'} terbanyak.</p>
+                    {(analitik.perJabatan || []).slice(0, 10).map((x: any, i: number) => {
+                      const val = analitikMode === 'formasi' ? x.formasi : x.kebutuhan;
+                      const max = Math.max(1, ...((analitik.perJabatan || []).slice(0, 10).map((y: any) => analitikMode === 'formasi' ? y.formasi : y.kebutuhan)));
+                      return (
+                        <div key={x.label} className="rank-row static"><span className="rank-num">{i + 1}</span><span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{val.toLocaleString('id-ID')}</span></span><span className="bar"><span style={{ width: `${Math.max(2, (val / max) * 100)}%` }} /></span></span></div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="angka-cols">
+                  <div className="angka-panel">
+                    <h3>Peluang Jurusanku</h3>
+                    {jurusan.length === 0 ? (
+                      <><p className="note">Isi jurusanmu di Jurusanku (tab Jelajah) untuk melihat berapa formasi yang menerima jurusanmu.</p><button type="button" className="btn small" onClick={() => setTab('cari')}>Isi Jurusanku →</button></>
+                    ) : (
+                      jurusan.map((j) => {
+                        const hit = (analitik.perJurusan || []).find((x: any) => x.label === j);
+                        const n = hit ? hit.formasi : 0;
+                        const share = analitik.totalFormasi ? ((n / analitik.totalFormasi) * 100) : 0;
+                        return (
+                          <div key={j} className="rank-row static"><span className="rank-body"><span className="rank-top"><span className="rank-label">{j}</span><span className="rank-val">{n.toLocaleString('id-ID')} formasi <span className="rank-share">· {share.toFixed(1)}% dari semua formasi</span></span></span><span className="bar"><span style={{ width: `${Math.max(2, share)}%` }} /></span></span></div>
+                        );
+                      })
+                    )}
+                    {jurusan.length > 0 && <p className="note">Angka di atas dihitung dari semua formasi di dataset, bukan dari filter yang sedang aktif. <button type="button" className="btn-link" onClick={() => setTab('cari')}>Lihat formasinya di Jelajah →</button></p>}
+                  </div>
+                  <div className="angka-panel">
+                    <h3>Riwayat Pembaruan Data</h3>
+                    <p className="note">Catatan sinkronisasi dari SSCASN BKN.</p>
+                    <div className="legend-row"><span>Data diambil</span><b>{analitik.riwayat?.fetchedAt ? fmtDate(analitik.riwayat.fetchedAt) : '–'} WIB</b></div>
+                    <div className="legend-row"><span>Terakhir disinkronkan</span><b>{analitik.riwayat?.importedAt ? fmtDate(analitik.riwayat.importedAt) : '–'} WIB</b></div>
+                    <div className="legend-row"><span>Status sync terakhir</span><b>{analitik.riwayat?.lastSyncStatus === 'ok' ? 'Berhasil' : analitik.riwayat?.lastSyncStatus === 'error' ? 'Gagal — data lama tetap tampil' : 'Belum pernah sync'}</b></div>
+                    {analitik.riwayat?.lastAttemptAt && <div className="legend-row"><span>Percobaan sync terakhir</span><b>{fmtDate(analitik.riwayat.lastAttemptAt)} WIB</b></div>}
+                    {analitik.riwayat?.lastError && <p className="note">Catatan: {analitik.riwayat.lastError}</p>}
+                    <div className="legend-row"><span>Sumber</span><b>{analitik.riwayat?.datasetOrigin === 'januy-snapshot' ? 'Snapshot terakhir SSCASN BKN' : 'SSCASN BKN'}</b></div>
                   </div>
                 </div>
               </>
@@ -720,7 +776,7 @@ export default function Home() {
       )}
 
       <footer>
-        <p><b>MyFORMASI</b> — arsip independen bikinan Alfin, bukan situs resmi BKN. Data dari SSCASN BKN.</p>
+        <p><b>MyFORMASI</b> adalah arsip independen — bukan situs resmi BKN. Datanya bersumber dari SSCASN BKN, pendaftaran tetap hanya lewat jalur resmi.</p>
         <p>Kontak &amp; update: <a href="https://www.instagram.com/alf.insr" target="_blank" rel="noreferrer">Instagram @alf.insr</a></p>
       </footer>
     </div>
