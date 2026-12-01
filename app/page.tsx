@@ -207,7 +207,7 @@ export default function Home() {
         </nav>
         <div className="top-actions">
           <span className="data-per">Data per {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'} WIB</span>
-          <button type="button" className="adu-btn" onClick={() => setTab('adu')}>Adu ({cmp.length}/4)</button>
+          <button type="button" className={`adu-btn ${cmp.length > 0 ? 'has-sel' : ''}`} onClick={() => setTab('adu')}>Adu ({cmp.length}/4)</button>
           <button type="button" className="btn small" onClick={() => { setShowFavOnly(!showFavOnly); setTab('cari'); }}>
             <IcStar /> {fav.length}
           </button>
@@ -735,11 +735,31 @@ export default function Home() {
         )}
       </div>
 
+      {/* Bar banding mengambang: selalu terlihat begitu ada yang terpilih,
+          jadi user tidak perlu scroll ke atas mencari tombol Adu di header.
+          Muncul di semua tab kecuali tab Adu itu sendiri. */}
+      {cmp.length > 0 && tab !== 'adu' && (
+        <div className="cmp-tray" role="region" aria-label="Daftar banding">
+          <div className="cmp-tray-info">
+            <b>Daftar banding: {cmp.length} dari 4</b>
+            <span className="cmp-tray-names">{cmp.map(cmpLabel).join(' · ')}</span>
+          </div>
+          <div className="cmp-tray-actions">
+            <button type="button" className="btn small" onClick={() => setCmp([])}>Kosongkan</button>
+            <button type="button" className="btn accent cmp-tray-adu"
+              onClick={() => { setTab('adu'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+              Adu Sekarang ({cmp.length})
+            </button>
+          </div>
+        </div>
+      )}
+      {cmp.length > 0 && tab !== 'adu' && <div className="cmp-tray-spacer" aria-hidden="true" />}
+
       <nav className="bottomnav">
         <button className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}><IcSearch />Jelajah</button>
         <button className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}><IcChart />Analitik</button>
         <button className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}><IcCal />Linimasa</button>
-        <button className={tab === 'adu' ? 'active' : ''} onClick={() => setTab('adu')}><IcCols />Adu ({cmp.length}/4)</button>
+        <button className={`${tab === 'adu' ? 'active' : ''} ${cmp.length > 0 ? 'has-sel' : ''}`} onClick={() => setTab('adu')}><IcCols />Adu ({cmp.length}/4)</button>
       </nav>
 
       {detail && (

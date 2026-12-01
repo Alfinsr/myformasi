@@ -312,3 +312,42 @@ footer { border-top: 1px solid #e5e7eb; margin-top: 24px; padding: 20px 16px; te
 .tl-badge.selesai { background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; }
 .tl-badge.berjalan { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
 .tl-badge.akan { background: #f9fafb; color: #6b7280; border: 1px solid #e5e7eb; }
+
+/* --- Bar banding mengambang (perbaikan: tombol Adu jangan cuma di header) --- */
+/* Muncul begitu ada formasi terpilih, menempel di bawah layar di posisi
+   mana pun user sedang scroll — di desktop maupun HP. */
+.cmp-tray {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: 16px; z-index: 55; width: min(920px, calc(100vw - 24px));
+  background: #111827; color: #fff; border-radius: 14px;
+  padding: 12px 14px; display: flex; gap: 12px; align-items: center;
+  justify-content: space-between; flex-wrap: wrap;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .35);
+}
+.cmp-tray-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.cmp-tray-info b { font-size: 14.5px; }
+.cmp-tray-names {
+  font-size: 13px; color: #d1d5db; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.cmp-tray-actions { display: flex; gap: 8px; align-items: center; flex: 0 0 auto; }
+.cmp-tray-actions .btn.small { background: transparent; border-color: #4b5563; color: #e5e7eb; }
+.cmp-tray-actions .btn.small:hover { background: #1f2937; border-color: #9ca3af; }
+.cmp-tray-adu { padding: 10px 18px !important; font-size: 15px; white-space: nowrap; }
+.cmp-tray-spacer { height: 84px; }
+/* Tombol Adu di header: jadi teal penuh (bukan outline tipis) begitu ada pilihan. */
+.adu-btn.has-sel { background: #0f766e; border-color: #0f766e; color: #fff; }
+.adu-btn.has-sel:hover { background: #0d5c56; }
+/* Tombol Adu di bottom nav HP: ikut menonjol saat ada pilihan. */
+.bottomnav button.has-sel { color: #0f766e; font-weight: 700; }
+@media (max-width: 820px) {
+  /* Bottom nav HP tingginya ~56px dan menempel di bawah: naikkan tray di atasnya. */
+  .cmp-tray { bottom: 72px; padding: 10px 12px; }
+  .cmp-tray-spacer { height: 140px; }
+  .cmp-tray-names { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+}
+@media (max-width: 560px) {
+  .cmp-tray { flex-direction: column; align-items: stretch; }
+  .cmp-tray-actions { justify-content: space-between; }
+  .cmp-tray-adu { flex: 1 1 auto; }
+}
