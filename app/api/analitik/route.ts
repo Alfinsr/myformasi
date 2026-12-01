@@ -20,6 +20,20 @@ export async function GET() {
   const jurusan = new Map<string, number>();
   for (const f of ds.formasi) for (const j of f.jurusan) jurusan.set(j, (jurusan.get(j) || 0) + 1);
   const totalLokasi = new Set(ds.formasi.map((f) => f.lokasi)).size;
+  const gajiBuckets = [
+    { label: '< Rp3 jt', formasi: 0 }, { label: 'Rp3–5 jt', formasi: 0 },
+    { label: 'Rp5–8 jt', formasi: 0 }, { label: 'Rp8–12 jt', formasi: 0 },
+    { label: '> Rp12 jt', formasi: 0 },
+  ];
+  for (const f of ds.formasi) {
+    const g = f.gajiMin;
+    if (g == null) continue;
+    else if (g < 3_000_000) gajiBuckets[0].formasi++;
+    else if (g < 5_000_000) gajiBuckets[1].formasi++;
+    else if (g < 8_000_000) gajiBuckets[2].formasi++;
+    else if (g < 12_000_000) gajiBuckets[3].formasi++;
+    else gajiBuckets[4].formasi++;
+  }
   return NextResponse.json({
     meta: ds.meta,
     totalFormasi: ds.meta.totalFormasi,
@@ -34,6 +48,7 @@ export async function GET() {
     perPengadaan: by((f) => f.pengadaan),
     perJenis: by((f) => f.jenis),
     perProvinsi: by((f) => f.provinsi).slice(0, 10),
+    perGaji: gajiBuckets,
     perJurusan: [...jurusan.entries()].map(([label, formasi]) => ({ label, formasi })).sort((a, b) => b.formasi - a.formasi).slice(0, 10),
   });
 }

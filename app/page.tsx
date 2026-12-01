@@ -22,6 +22,21 @@ const fmtGajiRange = (mn: number | null, mx: number | null) => {
   return fmtRp(mn);
 };
 const fmtDate = (s: string | null) => { if (!s) return '–'; try { return new Date(s).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return s; } };
+// Tanggal Indonesia pendek: "15 Agu 2026"
+const BULAN_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const fmtTgl = (iso: string) => { const d = new Date(iso + 'T00:00:00'); if (isNaN(d.getTime())) return iso; return `${d.getDate()} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()}`; };
+// Rentang tanggal: "15–24 Agu 2026" / "18 Agu – 30 Sep 2026" / "30 Nov 2026 – 9 Jan 2027"
+const fmtRentang = (a: string, b: string) => {
+  const da = new Date(a + 'T00:00:00'); const db = new Date(b + 'T00:00:00');
+  if (isNaN(da.getTime()) || isNaN(db.getTime())) return `${a} – ${b}`;
+  if (a === b) return fmtTgl(a);
+  if (da.getMonth() === db.getMonth() && da.getFullYear() === db.getFullYear()) return `${da.getDate()}–${db.getDate()} ${BULAN_ID[da.getMonth()]} ${da.getFullYear()}`;
+  if (da.getFullYear() === db.getFullYear()) return `${da.getDate()} ${BULAN_ID[da.getMonth()]} – ${db.getDate()} ${BULAN_ID[db.getMonth()]} ${db.getFullYear()}`;
+  return `${fmtTgl(a)} – ${fmtTgl(b)}`;
+};
+const durasiHari = (a: string, b: string) => { const n = Math.round((new Date(b + 'T00:00:00').getTime() - new Date(a + 'T00:00:00').getTime()) / 86400000) + 1; return n <= 1 ? '1 hari' : `${n} hari`; };
+// Nama pendek seleksi untuk tab: "Seleksi CASN Nasional 2026" -> "CASN Nasional"
+const namaPendekSeleksi = (n: string) => n.replace(/^Seleksi\s+/, '').replace(/\s+2026\s*$/, '');
 
 // Ikon garis (SVG) — tanpa emoji.
 const IcSearch = () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg>);
@@ -64,6 +79,8 @@ export default function Home() {
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [analitik, setAnalitik] = useState<any>(null);
+  const [analitikMode, setAnalitikMode] = useState<'formasi' | 'kebutuhan'>('formasi');
+  const [selLinimasa, setSelLinimasa] = useState('');
   const [tahapan, setTahapan] = useState<any[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
@@ -211,8 +228,8 @@ export default function Home() {
 
         {tab === 'cari' && (
           <>
-            {/* Baris atas: pencarian kiri + Jurusanku kanan, seperti versi yang disuka. */}
-            <div className="search-top">
+            {/* SATU kartu pencarian: pencarian kiri + Jurusanku kanan dalam satu kartu. */}
+            <div className="search-card-one">
               <div className="search-box">
                 <div className="search-row">
                   <div className="search-input-wrap">
@@ -255,7 +272,7 @@ export default function Home() {
                 <div className="search-hint">Mulai ketik — saran jabatan, instansi, jurusan, dan provinsi muncul otomatis.</div>
               </div>
 
-              <div className="jur-box-card">
+              <div className="jur-box-card jur-in-one">
                 <div className="jur-head"><IcCap /> Jurusanku</div>
                 <div className="jur-box">
                   <div className="jur-chips">
@@ -450,45 +467,191 @@ export default function Home() {
 
         {tab === 'angka' && (
           <section>
-            <h2>Bedah Angka</h2>
+            <div className="angka-head">
+              <div>
+                <h2>Bedah Angka</h2>
+                <p className="note">Ringkasan dataset yang sedang tampil — bukan salinan halaman lain, dihitung langsung dari {analitik ? analitik.totalFormasi.toLocaleString('id-ID') : '…'} formasi.</p>
+              </div>
+              <div className="seg-toggle" role="group" aria-label="Hitung berdasarkan">
+                <button type="button" className={analitikMode === 'formasi' ? 'active' : ''} onClick={() => setAnalitikMode('formasi')}>Formasi</button>
+                <button type="button" className={analitikMode === 'kebutuhan' ? 'active' : ''} onClick={() => setAnalitikMode('kebutuhan')}>Kebutuhan</button>
+              </div>
+            </div>
             {!analitik ? <p>Memuat…</p> : (
               <>
-                <div className="stats">
-                  <div className="stat"><b>{analitik.totalFormasi.toLocaleString('id-ID')}</b>Total formasi</div>
-                  <div className="stat"><b>{analitik.totalKebutuhan.toLocaleString('id-ID')}</b>Total kebutuhan</div>
-                  <div className="stat"><b>{fmtRp(analitik.medianGaji)}</b>Median gaji (batas bawah)</div>
-                  <div className="stat"><b>{analitik.adaGaji.toLocaleString('id-ID')}</b>Ada estimasi gaji</div>
-                  <div className="stat"><b>{analitik.butuhStr}</b>Butuh STR</div>
+                <div className="angka-grid">
+                  <div className="angka-card"><span className="angka-label">Total formasi</span><b className="angka-num">{analitik.totalFormasi.toLocaleString('id-ID')}</b><span className="angka-sub">{analitik.totalInstansi} instansi</span></div>
+                  <div className="angka-card"><span className="angka-label">Total kebutuhan</span><b className="angka-num">{analitik.totalKebutuhan.toLocaleString('id-ID')}</b><span className="angka-sub">kursi yang dibuka</span></div>
+                  <div className="angka-card"><span className="angka-label">Median gaji (batas bawah)</span><b className="angka-num">{fmtRp(analitik.medianGaji)}</b><span className="angka-sub">dari {analitik.adaGaji.toLocaleString('id-ID')} formasi bergaji</span></div>
+                  <div className="angka-card"><span className="angka-label">Butuh STR</span><b className="angka-num">{analitik.butuhStr.toLocaleString('id-ID')}</b><span className="angka-sub">formasi mensyaratkan STR</span></div>
                 </div>
-                <h3>Formasi per instansi</h3>
-                {(analitik.perInstansi || []).map((x: any) => (
-                  <div key={x.label} style={{ marginBottom: 8 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{x.label}</span><span>{x.formasi.toLocaleString('id-ID')}</span></div><div className="bar"><div style={{ width: `${Math.min(100, (x.formasi / Math.max(1, analitik.perInstansi[0].formasi)) * 100)}%` }} /></div></div>
-                ))}
-                <h3>Pengadaan</h3>
-                {(analitik.perPengadaan || []).map((x: any) => <p key={x.label}>{x.label}: {x.formasi.toLocaleString('id-ID')} formasi · {x.kebutuhan.toLocaleString('id-ID')} kebutuhan</p>)}
-                <h3>Jenis formasi</h3>
-                {(analitik.perJenis || []).map((x: any) => <p key={x.label}>{x.label}: {x.formasi.toLocaleString('id-ID')} formasi</p>)}
-                <h3>Jurusan paling banyak diterima</h3>
-                {(analitik.perJurusan || []).map((x: any) => <p key={x.label}>{x.label}: {x.formasi} formasi</p>)}
+
+                <div className="angka-cols">
+                  <div className="angka-panel">
+                    <h3>Instansi dengan {analitikMode === 'formasi' ? 'formasi' : 'kebutuhan'} terbanyak</h3>
+                    <p className="note">10 teratas · angka dalam {analitikMode === 'formasi' ? 'formasi' : 'kebutuhan'} · klik bar untuk memfilter di Jelajah.</p>
+                    {(analitik.perInstansi || []).slice(0, 10).map((x: any, i: number) => {
+                      const val = analitikMode === 'formasi' ? x.formasi : x.kebutuhan;
+                      const max = Math.max(1, ...((analitik.perInstansi || []).slice(0, 10).map((y: any) => analitikMode === 'formasi' ? y.formasi : y.kebutuhan)));
+                      const share = ((val / (analitikMode === 'formasi' ? analitik.totalFormasi : analitik.totalKebutuhan)) * 100);
+                      return (
+                        <button key={x.label} type="button" className="rank-row" title={`${x.label} — ${val.toLocaleString('id-ID')} ${analitikMode}`}
+                          onClick={() => { if (!instansi.includes(x.label)) setInstansi([...instansi, x.label]); setTab('cari'); }}>
+                          <span className="rank-num">{i + 1}</span>
+                          <span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{val.toLocaleString('id-ID')} <span className="rank-share">· {share.toFixed(1)}%</span></span></span><span className="bar"><span style={{ width: `${Math.max(2, (val / max) * 100)}%` }} /></span></span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div>
+                    <div className="angka-panel">
+                      <h3>Pengadaan</h3>
+                      <div className="seg-bar" aria-label="Sebaran pengadaan">
+                        {(analitik.perPengadaan || []).map((x: any) => {
+                          const val = analitikMode === 'formasi' ? x.formasi : x.kebutuhan;
+                          const tot = analitikMode === 'formasi' ? analitik.totalFormasi : analitik.totalKebutuhan;
+                          return <span key={x.label} className={`seg-${x.label.replace(/[^A-Za-z]/g, '')}`} style={{ width: `${(val / tot) * 100}%` }} title={`${x.label}: ${val.toLocaleString('id-ID')}`} />;
+                        })}
+                      </div>
+                      {(analitik.perPengadaan || []).map((x: any, i: number) => {
+                        const val = analitikMode === 'formasi' ? x.formasi : x.kebutuhan;
+                        const tot = analitikMode === 'formasi' ? analitik.totalFormasi : analitik.totalKebutuhan;
+                        return <div key={x.label} className="legend-row"><span className={`legend-dot seg-${x.label.replace(/[^A-Za-z]/g, '')}`} /><span>{x.label}</span><b>{val.toLocaleString('id-ID')} · {((val / tot) * 100).toFixed(1)}%</b></div>;
+                      })}
+                    </div>
+
+                    <div className="angka-panel">
+                      <h3>Jenis formasi</h3>
+                      {(analitik.perJenis || []).map((x: any) => {
+                        const val = analitikMode === 'formasi' ? x.formasi : x.kebutuhan;
+                        const tot = analitikMode === 'formasi' ? analitik.totalFormasi : analitik.totalKebutuhan;
+                        const max = Math.max(1, ...((analitik.perJenis || []).map((y: any) => analitikMode === 'formasi' ? y.formasi : y.kebutuhan)));
+                        return (
+                          <div key={x.label} className="rank-row static"><span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{val.toLocaleString('id-ID')} <span className="rank-share">· {((val / tot) * 100).toFixed(1)}%</span></span></span><span className="bar"><span style={{ width: `${Math.max(2, (val / max) * 100)}%` }} /></span></span></div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="angka-panel">
+                      <h3>Sebaran gaji (batas bawah)</h3>
+                      <p className="note">Berdasarkan gaji minimum tiap formasi. {analitik.totalFormasi - analitik.adaGaji > 0 && `${(analitik.totalFormasi - analitik.adaGaji).toLocaleString('id-ID')} formasi tanpa estimasi gaji tidak masuk grafik.`}</p>
+                      {(analitik.perGaji || []).map((x: any) => {
+                        const max = Math.max(1, ...((analitik.perGaji || []).map((y: any) => y.formasi)));
+                        return (
+                          <div key={x.label} className="rank-row static"><span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{x.formasi.toLocaleString('id-ID')}</span></span><span className="bar bar-gaji"><span style={{ width: `${Math.max(2, (x.formasi / max) * 100)}%` }} /></span></span></div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="angka-cols">
+                  <div className="angka-panel">
+                    <h3>Provinsi teratas</h3>
+                    {(analitik.perProvinsi || []).map((x: any, i: number) => {
+                      const val = analitikMode === 'formasi' ? x.formasi : x.kebutuhan;
+                      const max = Math.max(1, ...((analitik.perProvinsi || []).map((y: any) => analitikMode === 'formasi' ? y.formasi : y.kebutuhan)));
+                      return (
+                        <div key={x.label} className="rank-row static"><span className="rank-num">{i + 1}</span><span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{val.toLocaleString('id-ID')}</span></span><span className="bar"><span style={{ width: `${Math.max(2, (val / max) * 100)}%` }} /></span></span></div>
+                      );
+                    })}
+                  </div>
+                  <div className="angka-panel">
+                    <h3>Jurusan paling banyak diterima</h3>
+                    {(analitik.perJurusan || []).map((x: any, i: number) => {
+                      const max = Math.max(1, ...((analitik.perJurusan || []).map((y: any) => y.formasi)));
+                      return (
+                        <button key={x.label} type="button" className="rank-row" title={`Filter jurusan ${x.label}`}
+                          onClick={() => { if (!jurusan.includes(x.label)) setJurusan([...jurusan, x.label]); setTab('cari'); }}>
+                          <span className="rank-num">{i + 1}</span>
+                          <span className="rank-body"><span className="rank-top"><span className="rank-label">{x.label}</span><span className="rank-val">{x.formasi.toLocaleString('id-ID')}</span></span><span className="bar"><span style={{ width: `${Math.max(2, (x.formasi / max) * 100)}%` }} /></span></span>
+                        </button>
+                      );
+                    })}
+                    <p className="note">Ketuk salah satu jurusan untuk langsung memfilter di Jelajah.</p>
+                  </div>
+                </div>
               </>
             )}
           </section>
         )}
 
-        {tab === 'kalender' && (
+{tab === 'kalender' && (
           <section>
             <h2>Linimasa pengadaan</h2>
-            <p className="note">Seluruh tahapan pengadaan, dari pendaftaran sampai pengumuman.</p>
+            <p className="note">Satu seleksi, satu garis waktu. Pilih seleksinya dulu — tiap seleksi punya tahapan dan tanggalnya sendiri, jadi nomor tahap tidak lagi berulang.</p>
             <a className="btn" href="/api/ics">Tambah ke Kalender (.ics)</a>
-            <ol style={{ marginTop: 16 }}>
-              {tahapan.map((t: any) => (
-                <li key={t.no} style={{ marginBottom: 10 }}><b>{t.no}. {t.nama}</b><br /><span className="note">{t.mulai} – {t.selesai} · {t.seleksi}</span></li>
-              ))}
-            </ol>
+            {(() => {
+              const today = new Date(); today.setHours(0, 0, 0, 0);
+              // Kelompokkan per seleksi, buang duplikat persis (satu tahap yang sama
+              // tercatat berkali-kali per instansi di data BKN), lalu urutkan
+              // berdasarkan tanggal mulai dan beri nomor urut baru 1..N.
+              const groups = new Map<string, any[]>();
+              for (const t of tahapan) {
+                const arr = groups.get(t.seleksi) || [];
+                if (!arr.some((x) => x.no === t.no && x.nama === t.nama && x.mulai === t.mulai && x.selesai === t.selesai)) arr.push(t);
+                groups.set(t.seleksi, arr);
+              }
+              const list = [...groups.entries()].map(([seleksi, rows]) => ({
+                seleksi,
+                stages: [...rows].sort((a, b) => (a.mulai < b.mulai ? -1 : a.mulai > b.mulai ? 1 : a.no - b.no)).map((t, i) => ({ ...t, urut: i + 1 })),
+              }));
+              if (!list.length) return <p>Belum ada data linimasa.</p>;
+              const aktif = list.find((g) => g.seleksi === selLinimasa) || list[0];
+              const statusOf = (t: any) => {
+                const m = new Date(t.mulai + 'T00:00:00'); const s2 = new Date(t.selesai + 'T00:00:00');
+                if (s2 < today) return 'selesai';
+                if (m <= today && today <= s2) return 'berjalan';
+                return 'akan datang';
+              };
+              const done = aktif.stages.filter((t) => statusOf(t) === 'selesai').length;
+              const berjalan = aktif.stages.find((t) => statusOf(t) === 'berjalan');
+              const statusLabel: Record<string, string> = { selesai: 'Selesai', berjalan: 'Berjalan', 'akan datang': 'Akan datang' };
+              return (
+                <>
+                  <div className="tl-tabs" role="tablist" aria-label="Pilih seleksi">
+                    {list.map((g) => (
+                      <button key={g.seleksi} type="button" role="tab" aria-selected={aktif.seleksi === g.seleksi}
+                        className={`tl-chip ${aktif.seleksi === g.seleksi ? 'active' : ''}`}
+                        onClick={() => setSelLinimasa(g.seleksi)}>
+                        {namaPendekSeleksi(g.seleksi)} <span className="tl-chip-n">{g.stages.length} tahap</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="tl-card">
+                    <div className="tl-card-head">
+                      <div>
+                        <h3>{aktif.seleksi}</h3>
+                        <p className="note">{fmtRentang(aktif.stages[0].mulai, aktif.stages[aktif.stages.length - 1].selesai)} · {aktif.stages.length} tahap</p>
+                      </div>
+                      <span className="tl-progress-text">{done}/{aktif.stages.length} selesai</span>
+                    </div>
+                    <div className="tl-progress"><span style={{ width: `${(done / aktif.stages.length) * 100}%` }} /></div>
+                    {berjalan && <p className="tl-now">Saat ini: <b>{berjalan.nama}</b> · {fmtRentang(berjalan.mulai, berjalan.selesai)}</p>}
+                    <ol className="timeline">
+                      {aktif.stages.map((t) => {
+                        const st = statusOf(t);
+                        return (
+                          <li key={`${t.urut}-${t.nama}-${t.mulai}`} className={`tl-item ${st}`}>
+                            <span className="tl-dot" aria-hidden="true">{st === 'selesai' ? '✓' : t.urut}</span>
+                            <div className="tl-body">
+                              <div className="tl-title"><b>{t.nama}</b><span className={`tl-badge ${st}`}>{statusLabel[st]}</span></div>
+                              <div className="note">{fmtRentang(t.mulai, t.selesai)} · {durasiHari(t.mulai, t.selesai)}</div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    <p className="note">Sumber: jadwal resmi BKN per {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'} WIB. Bila satu tahap punya dua jadwal berbeda (antar instansi), keduanya ditampilkan berurutan dengan tanggalnya masing-masing.</p>
+                  </div>
+                </>
+              );
+            })()}
           </section>
         )}
 
-        {tab === 'adu' && (
+{tab === 'adu' && (
           <section>
             <h2>Bandingkan formasi</h2>
             <p className="note">Pilih hingga 4 formasi dari daftar untuk melihatnya berdampingan. {cmp.length} / 4 terpilih.</p>
