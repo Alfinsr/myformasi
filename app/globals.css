@@ -656,3 +656,10 @@ footer b { color: #fff; }
 .pill-btn.active { background: #1e3a5f; border-color: #1e3a5f; }
 .pill-btn:hover { border-color: #d97706; color: #92400e; }
 .cmp-panel { background: #fff7e6; border-color: #fcd34d; }
+
+/* Jadwal pengadaan di drawer: satu nomor per tahap (dot bernomor), bukan
+   penomoran ganda "1. 1." dari <ol> + nomor manual. */
+.jadwal-list { display: flex; flex-direction: column; gap: 0; margin: 8px 0; }
+.jadwal-item { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0 7px 2px; border-left: 2px solid #fde68a; margin-left: 13px; padding-left: 14px; position: relative; }
+.jadwal-item:last-child { border-left-color: transparent; }
+.jadwal-no { position: absolute; left: -14px; top: 6px; width: 26px; height: 26px; border-radius: 999px; background: #16233f; color: #fbbf24; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }

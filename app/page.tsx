@@ -264,8 +264,8 @@ export default function Home() {
 
       <div className="wrap">
         <section className="mf-hero">
-          <p className="mf-eyebrow">Arsip Formasi CASN 2026 · by @alf.insr</p>
-          <h1 className="mf-title">Cari formasi <span>impianmu.</span></h1>
+          <p className="mf-eyebrow">Arsip Formasi CASN 2026</p>
+          <h1 className="mf-title">Temukan formasi <span>terbaikmu.</span></h1>
           <p className="mf-sub">Jelajahi {(meta?.totalFormasi || total || 23441).toLocaleString('id-ID')} formasi dari {meta?.totalInstansi || 23} instansi — saring pakai jurusanmu, usiamu, dan target gajimu, lalu adu sampai empat formasi berdampingan.</p>
           <div className="mf-hero-stats">
             <span><b>{(meta?.totalFormasi || total || 23441).toLocaleString('id-ID')}</b> formasi</span>
@@ -927,7 +927,7 @@ export default function Home() {
             {(() => {
               const jd = jadwalFor(detail);
               if (!jd.length) return <p className="note">Jadwal belum tersedia di data BKN. <button type="button" className="btn-link" onClick={() => { setDetail(null); setTab('kalender'); }}>Lihat di Linimasa →</button></p>;
-              return <ol>{jd.map((t: any, i: number) => <li key={`${t.nama}-${t.mulai}`}><b>{i + 1}. {t.nama}</b> — {fmtRentang(t.mulai, t.selesai)}</li>)}</ol>;
+              return <div className="jadwal-list">{jd.map((t: any, i: number) => <div className="jadwal-item" key={`${t.nama}-${t.mulai}`}><span className="jadwal-no" aria-hidden="true">{i + 1}</span><div><b>{t.nama}</b> — {fmtRentang(t.mulai, t.selesai)}</div></div>)}</div>;
             })()}
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button className="btn" onClick={() => { try { navigator.clipboard.writeText(window.location.href); } catch {} }}>Salin tautan</button>
