@@ -142,6 +142,7 @@ export function normalizeRow(row: any, dict: any = {}, lokasiInfo: any[] = []): 
 
 export function normalizeDataset(spf: any, tahapanRaw: any, lokasiInfo: any[] = []): { formasi: Formasi[]; tahapan: Tahapan[] } {
   const formasi: Formasi[] = [];
+  const seenIds = new Set<string>();
   const dict = spf?.dict || null;
   const rows: any[] = Array.isArray(spf)
     ? spf
@@ -149,9 +150,18 @@ export function normalizeDataset(spf: any, tahapanRaw: any, lokasiInfo: any[] = 
     : Array.isArray(spf?.data) ? spf.data
     : Array.isArray(spf?.formasi) ? spf.formasi
     : [];
-  for (const r of rows) {
+  for (let idx = 0; idx < rows.length; idx++) {
+    const r = rows[idx];
     const f = normalizeRow(r, dict, lokasiInfo);
-    if (f) formasi.push(f);
+    if (!f) continue;
+    // Jaminan ID unik: fallback lama `f-${jf}-${i}-${l}` bisa bertabrakan untuk
+    // banyak baris dengan jenis/instansi/lokasi yang sama (mis. puluhan
+    // "Pemeriksa Ahli Pertama" BPK) — kunci banding/favorit/key React harus
+    // unik per formasi, bukan per kombinasi field. Di snapshot saat ini semua
+    // baris sudah punya UUID, tapi jangan biarkan fallback menabrak.
+    if (seenIds.has(f.id)) f.id = `${f.id}-${idx}`;
+    seenIds.add(f.id);
+    formasi.push(f);
   }
   const tahapan: Tahapan[] = [];
   // Bentuk januy: {rekrutmen: [{event, pengadaan, instansi, tahapan: [{nama, mulai, akhir}]}]}

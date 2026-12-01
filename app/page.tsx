@@ -154,9 +154,17 @@ export default function Home() {
     setSyncing(false);
   }
   function toggleCmp(f: Formasi) {
-    if (cmp.some((x) => x.id === f.id)) setCmp(cmp.filter((x) => x.id !== f.id));
-    else if (cmp.length < 4) setCmp([...cmp, f]);
+    // Functional update: satu ketukan = satu aksi, walau event datang dua kali
+    // berurutan sebelum re-render (stale closure pada `cmp` akan membuat
+    // toggle kedua membaca state lama dan membatalkan toggle pertama).
+    setCmp((prev) => {
+      if (prev.some((x) => x.id === f.id)) return prev.filter((x) => x.id !== f.id);
+      if (prev.length >= 4) return prev;
+      return [...prev, f];
+    });
   }
+  // Label banding: bedakan formasi berjudul sama dengan lokasinya.
+  const cmpLabel = (f: Formasi) => `${f.jabatan} — ${f.lokasi}`;
 
   return (
     <div>
@@ -224,16 +232,16 @@ export default function Home() {
                             const idx = flatSaran.findIndex((x) => x.group.key === g.key && x.item.label === it.label);
                             return (
                               <button key={it.label} type="button" className={idx === saranIdx ? 'active' : ''}
-                                onPointerDown={(e) => { e.preventDefault(); applySaran(g.key, it.label); }}
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => applySaran(g.key, it.label)}>
+                                // Pointerdown saja (tanpa onClick): pola lama double-fire —
+                                // pointerdown + click memanggil applySaran dua kali.
+                                onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); applySaran(g.key, it.label); }}>
                                 <span>{g.key === 'jabatan' ? 'Cari ' : ''}{it.label}</span><span className="pill">{it.count}</span>
                               </button>
                             );
                           })}
                         </div>
                       ))}
-                      <button type="button" onPointerDown={(e) => { e.preventDefault(); setSaranOpen(false); }} onClick={() => setSaranOpen(false)}>
+                      <button type="button" onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); setSaranOpen(false); }}>
                         <span>{`Cari "${q}"`}</span><span className="pill">teks</span>
                       </button>
                     </div>
@@ -264,9 +272,7 @@ export default function Home() {
                       <h4>JURUSAN</h4>
                       {jurSaran.map((it) => (
                         <button key={it.label} type="button"
-                          onPointerDown={(e) => { e.preventDefault(); if (!jurusan.includes(it.label)) setJurusan([...jurusan, it.label]); setJurInput(''); setJurOpen(false); }}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => { if (!jurusan.includes(it.label)) setJurusan([...jurusan, it.label]); setJurInput(''); setJurOpen(false); }}>
+                          onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); if (!jurusan.includes(it.label)) setJurusan([...jurusan, it.label]); setJurInput(''); setJurOpen(false); }}>
                           <span>{it.label}</span><span className="pill">{it.count}</span>
                         </button>
                       ))}
@@ -373,8 +379,16 @@ export default function Home() {
                         <button type="button" className="btn small" onClick={() => setDetail(f)}>Lihat detail</button>
                       </div>
                       <button type="button" className={`cmp-btn ${isCmp ? 'sel' : ''}`} style={{ marginTop: 10 }}
-                        onPointerDown={(e) => { e.preventDefault(); toggleCmp(f); }}
-                        onClick={() => toggleCmp(f)}>
+                        // SATU handler saja (pointerdown). Sebelumnya tombol ini punya
+                        // onPointerDown DAN onClick yang keduanya memanggil toggleCmp:
+                        // satu ketukan memicu toggle dua kali (pilih lalu langsung batal),
+                        // dan hasilnya tergantung browser menahan klik atau tidak — di HP
+                        // state-nya jadi tidak stabil (2 dari 4 lalu balik ke 1 dari 4).
+                        // Pointerdown saja sudah jalan di mouse maupun touch, dan tidak
+                        // bergantung pada klik yang ditekan Safari. Keyboard tetap bisa
+                        // lewat onKeyDown (Enter/Spasi).
+                        onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); toggleCmp(f); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCmp(f); } }}>
                         {isCmp ? `✓ Terpilih untuk Dibandingkan · No. ${cmp.findIndex((x) => x.id === f.id) + 1}` : '＋ Bandingkan Formasi Ini'}
                       </button>
                       <div className="note" style={{ marginTop: 4 }}>Maks. 4 formasi</div>
@@ -393,7 +407,7 @@ export default function Home() {
 
             {cmp.length > 0 && (
               <div className="tray">
-                <span><b>Daftar banding: {cmp.length} dari 4</b> — {cmp.map((c) => c.jabatan).join(' · ')}</span>
+                <span><b>Daftar banding: {cmp.length} dari 4</b> — {cmp.map((c) => cmpLabel(c)).join(' · ')}</span>
                 <span style={{ display: 'flex', gap: 8 }}>
                   <button className="btn small" onClick={() => setCmp([])}>Batal</button>
                   <button className="btn small" onClick={() => setTab('adu')}>Lihat Perbandingan →</button>
