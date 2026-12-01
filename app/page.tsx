@@ -263,6 +263,16 @@ export default function Home() {
       </header>
 
       <div className="wrap">
+        <section className="mf-hero">
+          <p className="mf-eyebrow">Arsip Formasi CASN 2026 · by @alf.insr</p>
+          <h1 className="mf-title">Cari formasi <span>impianmu.</span></h1>
+          <p className="mf-sub">Jelajahi {(meta?.totalFormasi || total || 23441).toLocaleString('id-ID')} formasi dari {meta?.totalInstansi || 23} instansi — saring pakai jurusanmu, usiamu, dan target gajimu, lalu adu sampai empat formasi berdampingan.</p>
+          <div className="mf-hero-stats">
+            <span><b>{(meta?.totalFormasi || total || 23441).toLocaleString('id-ID')}</b> formasi</span>
+            <span><b>{(meta?.totalKebutuhan || totalKeb || 141009).toLocaleString('id-ID')}</b> kebutuhan</span>
+            <span><b>{meta?.totalInstansi || 23}</b> instansi</span>
+          </div>
+        </section>
         {syncMsg && <div className="banner">{syncMsg}</div>}
         {meta && !meta.sampleMode && meta.datasetOrigin === 'januy-snapshot' && (
           <div className="banner"><b>Dataset sementara dari snapshot terakhir yang berhasil</b> — bukan hasil sync live terbaru, karena server BKN sedang gangguan. Data diambil {meta.fetchedAt ? fmtDate(meta.fetchedAt) : '—'} dari SSCASN BKN. Tekan <b>Sinkronkan Sekarang</b> untuk mencoba sync langsung dari BKN.</div>
