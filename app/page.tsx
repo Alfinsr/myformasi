@@ -54,6 +54,7 @@ export default function Home() {
   const [fav, setFav] = useState<string[]>([]);
   const [cmp, setCmp] = useState<Formasi[]>([]);
   const [showFavOnly, setShowFavOnly] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [analitik, setAnalitik] = useState<any>(null);
   const [tahapan, setTahapan] = useState<any[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -170,11 +171,19 @@ export default function Home() {
     <div>
       <header className="topbar">
         <div className="brand"><span className="m-badge">M</span><span>My<em>FORMASI</em></span></div>
+        <span className="source-chip">Sumber: SSCASN BKN</span>
+        <nav className="topnav" aria-label="Navigasi utama">
+          <button type="button" className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}><IcSearch /> Jelajah</button>
+          <button type="button" className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}><IcChart /> Analitik</button>
+          <button type="button" className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}><IcCal /> Linimasa</button>
+          <button type="button" className={tab === 'adu' ? 'active' : ''} onClick={() => setTab('adu')}><IcCols /> Bandingkan ({cmp.length})</button>
+        </nav>
         <div className="top-actions">
+          <span className="data-per">Data per: {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'}</span>
           <button className="btn small" onClick={() => { setShowFavOnly(!showFavOnly); setTab('cari'); }}>
             <IcStar /> Simpanan ({fav.length})
           </button>
-          <a className="btn primary small" href="https://sscasn.bkn.go.id/daftar-formasi/" target="_blank" rel="noreferrer">Daftar Resmi di BKN</a>
+          <a className="btn primary small" href="https://sscasn.bkn.go.id/daftar-formasi/" target="_blank" rel="noreferrer">Daftar di SSCASN resmi ↗</a>
         </div>
       </header>
 
@@ -223,6 +232,7 @@ export default function Home() {
                     }} />
                     <button type="button" className="slash-key" aria-label="Fokus ke pencarian" onPointerDown={(e) => { e.preventDefault(); searchRef.current?.focus(); }} onClick={() => searchRef.current?.focus()}>/</button>
                   </div>
+                  <div className="search-hint">Contoh: &ldquo;penelaah teknis&rdquo;, &ldquo;Kementerian Kehutanan&rdquo;, &ldquo;Temanggung&rdquo;</div>
                   {saranOpen && flatSaran.length > 0 && (
                     <div className="suggest" role="listbox">
                       {saran.map((g) => (
@@ -306,10 +316,19 @@ export default function Home() {
               </select>
             </div>
 
+            <div className="mobile-filter-row">
+              <button type="button" className="btn" onClick={() => setShowFilters(!showFilters)}>Filter{activeCount ? ` (${activeCount})` : ''}</button>
+              <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Urutkan">
+                <option value="gaji">Gaji tertinggi</option>
+                <option value="kebutuhan">Kebutuhan terbanyak</option>
+                <option value="nama">Nama A–Z</option>
+              </select>
+            </div>
+
             <h2 className="total-head">{meta?.sampleMode ? 'Data asli belum tersedia' : `${total.toLocaleString('id-ID')} formasi`} <span className="note">· {meta?.sampleMode ? 'hanya 6 formasi contoh' : `${totalKeb.toLocaleString('id-ID')} kebutuhan`}</span></h2>
 
             <div className="main">
-              <aside className="filters">
+              <aside className={`filters ${showFilters ? 'open' : ''}`}>
                 <h3>Filter <span className="pill">{activeCount} aktif</span></h3>
                 <details className="fgroup" open><summary>Pengadaan</summary>
                   {['CPNS', 'PPPK Guru', 'PPPK Teknis'].map((v) => (
@@ -365,8 +384,15 @@ export default function Home() {
                   const cocok = jurusan.filter((j) => f.jurusan.some((x) => x.toLowerCase().includes(j.toLowerCase())));
                   return (
                     <article key={f.id} className={`card ${isCmp ? 'sel' : ''}`}>
-                      <h3><a onClick={() => setDetail(f)}>{f.jabatan}</a></h3>
-                      <div className="meta-line">{f.instansi} · {f.lokasi}</div>
+                      <div className="card-head">
+                        <span className="inst-logo" aria-hidden="true">{f.instansi.charAt(0)}</span>
+                        <div className="card-title">
+                          <h3><a onClick={() => setDetail(f)}>{f.jabatan}</a></h3>
+                          <div className="meta-line">{f.instansi}</div>
+                        </div>
+                        <button type="button" className="fav-star" aria-label={isFav ? 'Hapus dari simpanan' : 'Simpan ke favorit'} onClick={() => setFav(isFav ? fav.filter((x) => x !== f.id) : [...fav, f.id])}>{isFav ? '★' : '☆'}</button>
+                      </div>
+                      <div className="meta-line">◎ {f.lokasi}</div>
                       <div style={{ marginTop: 6 }}><span className="badge">{f.pengadaan}</span><span className="badge">{f.jenis}</span>{f.isSample && <span className="badge">CONTOH</span>}</div>
                       {cocok.length > 0 && <div style={{ marginTop: 6 }}><span className="badge" style={{ borderColor: '#1d5c4d' }}>Jurusan cocok: {cocok.join(', ')}</span></div>}
                       <div className="cols">
@@ -486,9 +512,9 @@ export default function Home() {
       </div>
 
       <nav className="bottomnav">
-        <button className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}><IcSearch />Cari</button>
-        <button className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}><IcChart />Angka</button>
-        <button className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}><IcCal />Kalender</button>
+        <button className={tab === 'cari' ? 'active' : ''} onClick={() => setTab('cari')}><IcSearch />Jelajah</button>
+        <button className={tab === 'angka' ? 'active' : ''} onClick={() => setTab('angka')}><IcChart />Analitik</button>
+        <button className={tab === 'kalender' ? 'active' : ''} onClick={() => setTab('kalender')}><IcCal />Linimasa</button>
         <button className={tab === 'adu' ? 'active' : ''} onClick={() => setTab('adu')}><IcCols />Adu ({cmp.length}/4)</button>
       </nav>
 

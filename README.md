@@ -2,7 +2,7 @@
 
 Arsip independen formasi CASN 2026 — cari, saring, dan bandingkan formasi dari seluruh instansi dalam satu tempat.
 
-Tema dark retro, dibuat oleh Alfin — Instagram [@alf.insr](https://www.instagram.com/alf.insr).
+Tampilan bersih dan rapi, dibuat oleh Alfin — Instagram [@alf.insr](https://www.instagram.com/alf.insr).
 
 ## Fitur
 
