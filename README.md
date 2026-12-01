@@ -27,7 +27,7 @@ Data formasi disinkronkan dari sumber resmi SSCASN BKN dan diperbarui secara ber
 
 ### Sinkronisasi berkala
 
-Proyek ini menyertakan cron tiap jam ke `/api/sync` di `vercel.json`. Di plan Vercel Hobby, cron hanya berjalan 1x sehari — untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam.
+Cron di dalam `vercel.json` sengaja dikosongkan, karena plan Vercel Hobby hanya mengizinkan cron 1x sehari dan menolak cron tiap jam. Untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam.
 
 Tombol "Sinkronkan Sekarang" di header juga bisa dipakai kapan saja untuk memperbarui data secara manual.
 
