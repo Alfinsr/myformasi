@@ -654,11 +654,6 @@ export default function Home() {
                       <div>
                         <h3>Riwayat pembaruan data</h3>
                         <p className="note">Dicek otomatis tiap jam dengan SSCASN BKN — setiap pengecekan tercatat, termasuk yang tidak ada perubahan.</p>
-                        {analitik.riwayat?.persistence === 'ephemeral' ? (
-                          <p className="note riwayat-warn">Hasil sync tiap jam belum tersimpan — cron di cron-job.org sudah jalan, tapi Vercel tidak menyimpan file antar request, jadi hasil sync hilang begitu request selesai (termasuk tombol Sinkronkan Sekarang). Buat Blob store di dashboard Vercel (Storage → Blob, hubungkan ke proyek ini) lalu redeploy, supaya riwayat dan data terbaru tersimpan.</p>
-                        ) : analitik.riwayat?.overdue ? (
-                          <p className="note riwayat-warn">Cek otomatis belum berjalan — terakhir dicek {fmtRel(analitik.riwayat.lastCheckedAt)}. Pastikan cron di cron-job.org memanggil /api/sync tiap jam, atau tekan Sinkronkan Sekarang.</p>
-                        ) : null}
                       </div>
                       {analitik.riwayat?.lastCheckedAt && (
                         <span className="riwayat-pill">Terakhir dicek {fmtRel(analitik.riwayat.lastCheckedAt)}{analitik.riwayat?.nextCheckAt ? ` · berikutnya ${new Date(analitik.riwayat.nextCheckAt).toLocaleString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB` : ''}</span>
