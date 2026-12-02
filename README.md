@@ -45,7 +45,7 @@ Contoh entri nyata: 1 Des 2026, 19:14 WIB — 1.229 formasi baru · 23 diubah ·
 
 ### Sinkronisasi berkala
 
-`vercel.json` sengaja dikosongkan, karena plan Vercel Hobby hanya mengizinkan cron 1x sehari dan menolak cron tiap jam. Untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam. Cron tiap jam di Vercel butuh plan Pro.
+`vercel.json` sengaja dikosongkan, karena plan Vercel Hobby hanya mengizinkan cron 1x sehari dan menolak cron tiap jam. Untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam. Cron tiap jam di Vercel butuh plan Pro. Kalau di tab Analitik muncul peringatan "Cek otomatis belum berjalan", artinya cron-job.org belum dibuat atau belum memanggil /api/sync — data tidak akan terbarui sendiri sampai cron itu aktif (tombol "Sinkronkan Sekarang" tetap bisa dipakai manual).
 
 Tombol "Sinkronkan Sekarang" di header juga bisa dipakai kapan saja untuk memperbarui data secara manual.
 

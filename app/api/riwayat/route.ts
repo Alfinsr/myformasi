@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getCachedDataset } from '@/lib/bkn';
+import { getCachedDataset, nextHourlyCheck } from '@/lib/bkn';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,13 +8,15 @@ export async function GET() {
   const ds = getCachedDataset();
   const history = [...(ds.history || [])].reverse();
   const lastCheckedAt = ds.meta.lastAttemptAt;
-  const nextCheckAt = lastCheckedAt
-    ? new Date(Math.floor(new Date(lastCheckedAt).getTime() / 3600000) * 3600000 + 3600000).toISOString()
-    : null;
+  // Cek berikutnya dihitung dari SEKARANG (jam bulat berikutnya), bukan dari
+  // cek terakhir — lihat nextHourlyCheck di lib/bkn.ts (bug fix 2 Des 2026).
+  const { nextCheckAt, overdue, hoursSinceLastCheck } = nextHourlyCheck(lastCheckedAt);
   return NextResponse.json({
     history,
     lastCheckedAt,
     nextCheckAt,
+    overdue,
+    hoursSinceLastCheck,
     totalFormasi: ds.meta.totalFormasi,
     totalKebutuhan: ds.meta.totalKebutuhan,
     source: ds.meta.datasetOrigin || null,

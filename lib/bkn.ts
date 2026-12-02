@@ -37,6 +37,28 @@ const PROVINSI = [
 
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 
+/**
+ * Jadwal cek sinkronisasi berikutnya — BUG FIX 2 Des 2026.
+ * Sebelumnya nextCheckAt dihitung dari cek TERAKHIR (floor(lastAttempt) + 1 jam),
+ * jadi begitu jam itu lewat dan tidak ada sync baru, UI menampilkan waktu yang
+ * sudah lewat ("berikutnya 20.00 WIB" padahal sudah 2 Des 07:52 WIB).
+ * Sekarang dihitung dari SEKARANG: jam bulat berikutnya setelah waktu saat ini,
+ * jadi selalu di masa depan. WIB = UTC+7 jam bulat, jadi floor ke jam UTC sama
+ * dengan floor ke jam WIB.
+ * `overdue` = true bila cek terakhir sudah > 2 jam lalu: artinya cron otomatis
+ * (cron-job.org → GET /api/sync) belum berjalan, bukan sekadar jadwal tertunda.
+ */
+export function nextHourlyCheck(lastAttemptAt: string | null, nowMs = Date.now()) {
+  const nextCheckAt = new Date(Math.floor(nowMs / 3600000) * 3600000 + 3600000).toISOString();
+  const lastMs = lastAttemptAt ? new Date(lastAttemptAt).getTime() : NaN;
+  const hoursSinceLastCheck = Number.isFinite(lastMs) ? (nowMs - lastMs) / 3600000 : null;
+  return {
+    nextCheckAt,
+    overdue: hoursSinceLastCheck != null && hoursSinceLastCheck > 2,
+    hoursSinceLastCheck,
+  };
+}
+
 function clean(s: unknown): string {
   return typeof s === 'string' ? s.trim() : '';
 }

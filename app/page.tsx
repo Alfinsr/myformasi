@@ -654,6 +654,9 @@ export default function Home() {
                       <div>
                         <h3>Riwayat pembaruan data</h3>
                         <p className="note">Dicek otomatis tiap jam dengan SSCASN BKN — setiap pengecekan tercatat, termasuk yang tidak ada perubahan.</p>
+                        {analitik.riwayat?.overdue && (
+                          <p className="note riwayat-warn">Cek otomatis belum berjalan — terakhir dicek {fmtRel(analitik.riwayat.lastCheckedAt)}. Pastikan cron di cron-job.org memanggil /api/sync tiap jam, atau tekan Sinkronkan Sekarang.</p>
+                        )}
                       </div>
                       {analitik.riwayat?.lastCheckedAt && (
                         <span className="riwayat-pill">Terakhir dicek {fmtRel(analitik.riwayat.lastCheckedAt)}{analitik.riwayat?.nextCheckAt ? ` · berikutnya ${new Date(analitik.riwayat.nextCheckAt).toLocaleString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB` : ''}</span>
