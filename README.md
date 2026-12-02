@@ -32,7 +32,7 @@ Kalau BKN live gagal total, sync memakai fallback snapshot januy (data BKN yang 
 
 ### Riwayat pembaruan data
 
-Setiap pengecekan sync — berhasil, tanpa perubahan, maupun gagal — dicatat ke riwayat yang tampil di tab Analitik ("Riwayat pembaruan data"), persis pola januy: waktu cek, badge "Ada perubahan" / "Data awal" / "Tidak ada perubahan" / "Gagal", jumlah formasi baru · diubah · dihapus, selisih kebutuhan (+/−), instansi baru, "Jadwal diperbarui", dan total formasi · kebutuhan per cek. Riwayat tersimpan di dalam `data/snapshot.json.gz` (maks. 100 entri) dan bisa dibaca lewat `GET /api/riwayat`.
+Setiap pengecekan sync — berhasil, tanpa perubahan, maupun gagal — dicatat ke riwayat yang tampil di tab Analitik ("Riwayat pembaruan data"), persis pola januy: waktu cek, badge "Ada perubahan" / "Data awal" / "Tidak ada perubahan" / "Gagal", jumlah formasi baru · diubah · dihapus, selisih kebutuhan (+/−), instansi baru, "Jadwal diperbarui", dan total formasi · kebutuhan per cek. Riwayat tersimpan di Vercel Blob sebagai `myformasi/sync-state.json` (maks. 100 entri) dan bisa dibaca lewat `GET /api/riwayat`.
 
 Contoh entri nyata: 1 Des 2026, 19:14 WIB — 1.229 formasi baru · 23 diubah · 0 dihapus · kebutuhan +3.187, instansi baru Kementerian Pendidikan Dasar dan Menengah, jadwal diperbarui → 23.441 formasi · 141.009 kebutuhan.
 
@@ -45,7 +45,19 @@ Contoh entri nyata: 1 Des 2026, 19:14 WIB — 1.229 formasi baru · 23 diubah ·
 
 ### Sinkronisasi berkala
 
-`vercel.json` sengaja dikosongkan, karena plan Vercel Hobby hanya mengizinkan cron 1x sehari dan menolak cron tiap jam. Untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam. Cron tiap jam di Vercel butuh plan Pro. Kalau di tab Analitik muncul peringatan "Cek otomatis belum berjalan", artinya cron-job.org belum dibuat atau belum memanggil /api/sync — data tidak akan terbarui sendiri sampai cron itu aktif (tombol "Sinkronkan Sekarang" tetap bisa dipakai manual).
+`vercel.json` sengaja dikosongkan, karena plan Vercel Hobby hanya mengizinkan cron 1x sehari dan menolak cron tiap jam. Untuk sync tiap jam, buat cron gratis di cron-job.org yang memanggil `https://domain-kamu.vercel.app/api/sync` (GET) setiap jam. Cron tiap jam di Vercel butuh plan Pro.
+
+### WAJIB: aktifkan penyimpanan Blob (kalau tidak, sync tiap jam tidak tersimpan!)
+
+Serverless Vercel tidak menyimpan file antar request — hasil sync yang hanya ditulis ke memori/file akan hilang begitu request selesai, dan situs akan terus menampilkan cek terakhir yang ikut ter-commit di repo (cron-job.org tetap menampilkan "Successful (200 OK)" karena sync-nya memang berhasil dijalankan — yang hilang hanya hasilnya). Itu yang terjadi pada 2 Des 2026: cron jalan tiap jam 05.00–08.00 WIB dan selalu 200 OK, tapi "Terakhir dicek" tetap 1 Des 19.14 WIB.
+
+Supaya hasil sync tersimpan tahan lama, buat **Vercel Blob** (gratis, satu kali):
+
+1. Di dashboard Vercel, buka **Storage → Create → Blob**.
+2. Hubungkan Blob store itu ke proyek ini (Vercel otomatis menambahkan env `BLOB_READ_WRITE_TOKEN`).
+3. **Redeploy** proyek (Deployments → ⋯ → Redeploy).
+
+Setelah itu setiap sync menyimpan state kecil (`myformasi/sync-state.json`: meta + riwayat, tiap sync) dan snapshot besar (`myformasi/snapshot.json.gz`, hanya bila dataset berubah) ke Blob. `/api/status` dan `/api/riwayat` mengembalikan `persistence: "blob"` dan `storageConfigured: true` bila sudah aktif; bila masih `"ephemeral"`, tab Analitik menampilkan peringatan bahwa hasil sync belum tersimpan — dan peringatan itu benar, bukan cron-nya yang rusak. Kalau peringatan "Cek otomatis belum berjalan" yang muncul (dan penyimpanan sudah `"blob"`), artinya cron-job.org belum dibuat atau belum memanggil /api/sync — data tidak akan terbarui sendiri sampai cron itu aktif.
 
 Tombol "Sinkronkan Sekarang" di header juga bisa dipakai kapan saja untuk memperbarui data secara manual.
 

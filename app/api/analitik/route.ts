@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getCachedDataset, nextHourlyCheck } from '@/lib/bkn';
+import { getDataset, getStorageInfo, nextHourlyCheck } from '@/lib/bkn';
 
 export const dynamic = 'force-dynamic';
 
 /** GET /api/analitik — agregat untuk Bedah Angka. */
 export async function GET() {
-  const ds = getCachedDataset();
+  const ds = await getDataset();
   const by = (key: (f: any) => string) => {
     const m = new Map<string, { formasi: number; kebutuhan: number }>();
     for (const f of ds.formasi) {
@@ -73,6 +73,9 @@ export async function GET() {
       // Cek berikutnya dihitung dari SEKARANG (jam bulat berikutnya), bukan dari
       // cek terakhir — lihat nextHourlyCheck di lib/bkn.ts (bug fix 2 Des 2026).
       ...nextHourlyCheck(ds.meta.lastAttemptAt),
+      // Penyimpanan hasil sync (lihat lib/store.ts): 'blob' = tahan lama,
+      // 'ephemeral' = hasil sync tiap jam hilang begitu request selesai.
+      ...getStorageInfo(),
     },
   });
 }

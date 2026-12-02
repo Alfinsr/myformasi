@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCachedDataset } from '@/lib/bkn';
+import { getDataset } from '@/lib/bkn';
 
 export const dynamic = 'force-dynamic';
 
 /** GET /api/ics — unduh kalender (.ics) tahapan pengadaan. */
 export async function GET(req: NextRequest) {
-  const ds = getCachedDataset();
+  const ds = await getDataset();
   const seleksi = req.nextUrl.searchParams.get('seleksi') || 'CPNS 2026';
   const list = ds.tahapan.filter((t) => !seleksi || t.seleksi === seleksi);
   const esc = (s: string) => s.replace(/[,;]/g, ' ');

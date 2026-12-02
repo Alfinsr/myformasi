@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { getCachedDataset } from '@/lib/bkn';
+import { getDataset } from '@/lib/bkn';
 
 export const dynamic = 'force-dynamic';
 
 /** GET /api/linimasa — tahapan pengadaan. */
 export async function GET() {
-  const ds = getCachedDataset();
+  const ds = await getDataset();
   const tahapan = ds.tahapan.length
     ? ds.tahapan
     : [

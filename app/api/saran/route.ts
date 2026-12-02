@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCachedDataset } from '@/lib/bkn';
+import { getDataset } from '@/lib/bkn';
 
 export const dynamic = 'force-dynamic';
 
 /** GET /api/saran?q=tek — saran berkelompok saat mengetik. */
 export async function GET(req: NextRequest) {
   const q = (req.nextUrl.searchParams.get('q') || '').toLowerCase().trim();
-  const ds = getCachedDataset();
+  const ds = await getDataset();
   if (q.length < 2) return NextResponse.json({ groups: [] });
   const count = (pred: (f: any) => boolean) => ds.formasi.filter(pred).length;
   const top = <T,>(arr: [T, number][], n = 6) =>

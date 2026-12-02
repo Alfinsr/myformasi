@@ -22,6 +22,8 @@ import zlib from 'zlib';
 import { BKN_EVENT_URL, BKN_REFERER, BKN_SPF_URL, BKN_TAHAPAN_URL, BROWSER_UA, JANUY_FORMASI_URL, JANUY_TAHAPAN_URL, SOURCE_URL, titleCase } from './types';
 import type { Dataset, DatasetMeta, Formasi, SyncHistoryEntry, Tahapan } from './types';
 import { SAMPLE_FORMASI, SAMPLE_TAHAPAN } from './sample';
+import { getPersistence, loadBlobSnapshot, loadBlobState, saveBlobSnapshot, saveBlobState } from './store';
+import type { SyncState } from './store';
 
 const SNAPSHOT_PATH = path.join(process.cwd(), 'data', 'snapshot.json.gz');
 const SNAPSHOT_PATH_PLAIN = path.join(process.cwd(), 'data', 'snapshot.json');
@@ -436,9 +438,14 @@ function seedInitialEntry(ds: Dataset): SyncHistoryEntry {
   };
 }
 
-export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta?: DatasetMeta; entry?: SyncHistoryEntry; source?: string }> {
+export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta?: DatasetMeta; entry?: SyncHistoryEntry; source?: string; persisted?: boolean; persistence?: 'blob' | 'ephemeral' }> {
   const now = new Date().toISOString();
-  const prev = globalThis.__myformasi || readSnapshotFile();
+  const persistence = getPersistence();
+  const prev = await getDataset();
+  // importedAt dataset yang sudah tersimpan di Blob (dibawa terus supaya
+  // state kecil tidak menimpa info ini dengan null saat dataset tak berubah).
+  const prevBlobState = await loadBlobState().catch(() => null);
+  let snapshotImportedAt: string | null = prevBlobState?.snapshotImportedAt ?? null;
   const prevReal = prev && !prev.meta.sampleMode && prev.formasi?.length ? prev : null;
   // Riwayat yang sudah ada; kalau dataset lama belum punya riwayat, benihkan
   // satu entri "Data awal" dari meta-nya supaya daftar tidak kosong.
@@ -470,14 +477,19 @@ export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta
       baru: 0, diubah: 0, dihapus: 0, kebutuhanDelta: 0, instansiBaru: [], jadwalDiperbarui: false,
       ringkasan: 'Pengecekan gagal — data lama tetap tampil.', error: msg,
     };
-    if (prev) {
+    if (prevReal) {
       history = [...history, entry].slice(-100);
       prev.history = history;
       prev.meta = { ...prev.meta, lastSyncStatus: 'error', lastError: msg, lastAttemptAt: now };
       globalThis.__myformasi = prev;
+      globalThis.__myformasi_blobAt = Date.now();
       writeSnapshotFile(prev);
+      // Catat kegagalan ke Blob juga — supaya "Terakhir dicek" maju dan
+      // riwayat mencatat kegagalannya, bukan diam membeku di cek lama.
+      const persisted = await saveBlobState({ meta: prev.meta, history, snapshotImportedAt });
+      return { ok: false, error: msg, entry, persisted, persistence };
     }
-    return { ok: false, error: msg, entry };
+    return { ok: false, error: msg, entry, persisted: false, persistence };
   }
 
   const diff = computeDiff(prevReal, live);
@@ -511,8 +523,18 @@ export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta
   };
   const ds: Dataset = { formasi: live.formasi, tahapan: live.tahapan, meta, history };
   globalThis.__myformasi = ds;
+  globalThis.__myformasi_blobAt = Date.now();
   writeSnapshotFile(ds);
-  return { ok: true, meta, entry, source: origin };
+  // TAHAN LAMA (2 Des 2026): tanpa ini, hasil sync hilang begitu invocation
+  // Vercel selesai — cron 200 OK tapi /api/status tetap di cek lama.
+  // State kecil (meta+riwayat) ditulis SETIAP sync supaya "Terakhir dicek"
+  // maju tiap jam; snapshot besar hanya bila dataset berubah.
+  let persisted = false;
+  if (adaPerubahan || !prevReal) {
+    if (await saveBlobSnapshot(ds)) { persisted = true; snapshotImportedAt = now; }
+  }
+  if (await saveBlobState({ meta, history, snapshotImportedAt })) persisted = true;
+  return { ok: true, meta, entry, source: origin, persisted, persistence };
 }
 
 /**
@@ -549,12 +571,57 @@ export function importSnapshot(
   return { ok: true, meta };
 }
 
-export function getCachedDataset(): Dataset {
-  if (globalThis.__myformasi) return globalThis.__myformasi;
-  const file = readSnapshotFile();
-  if (file && file.formasi?.length) { globalThis.__myformasi = file; return file; }
-  // Belum ada data sama sekali: kembalikan contoh yang jelas ditandai.
-  return sampleDataset('Belum ada sync yang berhasil dari BKN.');
+// Cache di memori + kapan terakhir revalidasi ke Blob (biar request yang
+// berurutan tidak memanggil list() Blob berkali-kali).
+declare global { var __myformasi_blobAt: number | undefined; }
+
+/**
+ * Dataset aktif — ASYNC karena bisa membaca dari Vercel Blob.
+ * Urutan: (1) memori instance hangat (revalidasi state Blob tiap 60 dtk);
+ * (2) snapshot Blob bila dataset-nya lebih baru dari file bawaan;
+ * (3) snapshot file yang ikut ter-commit; (4) contoh bila belum ada data.
+ * State kecil Blob (meta + riwayat) selalu di-overlay bila lebih baru,
+ * supaya "Terakhir dicek" maju tiap jam meski dataset tidak berubah.
+ */
+export async function getDataset(): Promise<Dataset> {
+  const nowMs = Date.now();
+  const cached = globalThis.__myformasi;
+  const lastCheck = globalThis.__myformasi_blobAt || 0;
+  if (cached && cached.formasi?.length && nowMs - lastCheck < 60_000) return cached;
+
+  let base: Dataset | null = cached && cached.formasi?.length ? cached : null;
+  if (!base) {
+    const file = readSnapshotFile();
+    if (file && file.formasi?.length) base = file;
+  }
+  if (!base) return sampleDataset('Belum ada sync yang berhasil dari BKN.');
+
+  if (getPersistence() === 'blob') {
+    try {
+      const state: SyncState | null = await loadBlobState();
+      if (state) {
+        const stateNewer = !base.meta.lastAttemptAt
+          || !state.meta.lastAttemptAt
+          || state.meta.lastAttemptAt >= base.meta.lastAttemptAt;
+        // Dataset di Blob lebih baru dari yang kita pegang → pakai snapshot Blob.
+        if (state.snapshotImportedAt && (!base.meta.importedAt || state.snapshotImportedAt > base.meta.importedAt)) {
+          const blobDs = await loadBlobSnapshot();
+          if (blobDs) base = blobDs;
+        }
+        if (stateNewer) {
+          base = { ...base, meta: state.meta, history: state.history };
+        }
+      }
+    } catch { /* Blob gagal dibaca — pakai file bawaan, jangan matikan situs */ }
+  }
+  globalThis.__myformasi = base;
+  globalThis.__myformasi_blobAt = nowMs;
+  return base;
+}
+
+/** Info penyimpanan untuk /api/status, /api/riwayat, /api/analitik. */
+export function getStorageInfo(): { persistence: 'blob' | 'ephemeral'; storageConfigured: boolean } {
+  return { persistence: getPersistence(), storageConfigured: getPersistence() === 'blob' };
 }
 
 export function isStale(meta: DatasetMeta): boolean {

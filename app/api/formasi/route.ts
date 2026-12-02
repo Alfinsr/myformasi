@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getCachedDataset, isStale, syncFromBkn } from '@/lib/bkn';
+import { getDataset, isStale, syncFromBkn } from '@/lib/bkn';
 
 export const dynamic = 'force-dynamic';
 
 /** GET /api/formasi — daftar formasi, filter + sorting + pagination di server (20/hal). */
 export async function GET(req: NextRequest) {
-  const ds = getCachedDataset();
+  const ds = await getDataset();
   const sp = req.nextUrl.searchParams;
   const q = (sp.get('q') || '').toLowerCase().trim();
   const jurusanParam = (sp.get('jurusan') || '').split('|').map((s) => s.trim().toLowerCase()).filter(Boolean);
