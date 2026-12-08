@@ -30,6 +30,16 @@
 //   Storage → Create → Blob → hubungkan ke proyek ini → redeploy.
 //   Vercel otomatis menambahkan env BLOB_READ_WRITE_TOKEN. Tanpa ini,
 //   sync tiap jam tetap jalan tapi hasilnya tidak tersimpan.
+//
+// CATATAN 8 Des 2026 — bug "already exists":
+//   put() Vercel Blob MENOLAK menimpa file yang sudah ada kecuali
+//   allowOverwrite:true. Sync manual pertama (09:32 WIB) berhasil karena
+//   myformasi/sync-state.json BELUM ada di Blob; semua sync sesudahnya
+//   (termasuk cron 10:00, "Successful 200 OK" di cron-job.org) gagal tulis
+//   state dengan error "This blob already exists", jadi "Terakhir dicek"
+//   membeku di 09:32. Karena itu KEDUA put() di bawah memakai
+//   allowOverwrite:true — state ditulis tiap sync, snapshot ditulis tiap
+//   dataset berubah, keduanya menimpa file yang sama.
 // ---------------------------------------------------------------------------
 import { put, list } from '@vercel/blob';
 import zlib from 'zlib';
@@ -104,6 +114,7 @@ export async function saveBlobState(state: SyncState): Promise<{ ok: boolean; er
     await put(STATE_PATH, JSON.stringify(state), {
       access: 'public',
       addRandomSuffix: false,
+      allowOverwrite: true,
       contentType: 'application/json',
       cacheControlMaxAge: 0,
     });
@@ -120,6 +131,7 @@ export async function saveBlobSnapshot(ds: Dataset): Promise<{ ok: boolean; erro
     await put(SNAPSHOT_PATH, zlib.gzipSync(JSON.stringify(ds), { level: 9 }), {
       access: 'public',
       addRandomSuffix: false,
+      allowOverwrite: true,
       contentType: 'application/gzip',
       cacheControlMaxAge: 0,
     });
