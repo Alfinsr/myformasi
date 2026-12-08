@@ -207,7 +207,19 @@ export default function Home() {
     try {
       const r = await fetch('/api/sync', { method: 'POST' });
       const d = await r.json();
-      if (d.ok) { setSyncMsg('Sinkronisasi berhasil. Data sudah yang terbaru dari BKN.'); load(1); fetch('/api/status').then((x) => x.json()).then(setMeta).catch(() => {}); fetch('/api/analitik').then((x) => x.json()).then(setAnalitik).catch(() => {}); }
+      if (d.ok && d.persisted) {
+        const e = d.entry;
+        setSyncMsg(e?.status === 'no-change'
+          ? 'Tidak ada perubahan data — data sudah yang terbaru dari BKN.'
+          : `Sinkronisasi berhasil. Data sudah yang terbaru dari BKN (${(e?.totalFormasi || 0).toLocaleString('id-ID')} formasi${e?.baru ? `, ${e.baru.toLocaleString('id-ID')} baru` : ''}).`);
+        load(1); fetch('/api/status').then((x) => x.json()).then(setMeta).catch(() => {}); fetch('/api/analitik').then((x) => x.json()).then(setAnalitik).catch(() => {});
+      } else if (d.ok && !d.persisted) {
+        // BUG 8 Des 2026: pesan lama menampilkan "berhasil" padahal hasil
+        // sync tidak tersimpan (persisted:false) — angka di situs tidak
+        // berubah. Jangan pernah mengaku berhasil bila tidak tersimpan.
+        setSyncMsg(`Sinkronisasi mengambil data BKN terbaru (${(d.entry?.totalFormasi || 0).toLocaleString('id-ID')} formasi), tapi TIDAK tersimpan — angka di situs belum berubah. Penyebab: ${d.persistError || 'penyimpanan gagal'}.`);
+        fetch('/api/status').then((x) => x.json()).then(setMeta).catch(() => {}); fetch('/api/analitik').then((x) => x.json()).then(setAnalitik).catch(() => {});
+      }
       else { setSyncMsg(d.error || 'Sinkronisasi gagal. Data lama tetap tampil; coba lagi beberapa menit lagi.'); fetch('/api/analitik').then((x) => x.json()).then(setAnalitik).catch(() => {}); }
     } catch { setSyncMsg('Tidak bisa menghubungi server sync. Data lama tetap tampil; coba lagi beberapa menit lagi.'); }
     setSyncing(false);

@@ -94,9 +94,12 @@ export async function loadBlobSnapshot(): Promise<Dataset | null> {
   }
 }
 
-/** Simpan state kecil tiap sync. Mengembalikan true bila benar-benar tersimpan. */
-export async function saveBlobState(state: SyncState): Promise<boolean> {
-  if (!isBlobConfigured()) return false;
+/** Simpan state kecil tiap sync. Mengembalikan { ok, error } — error JANGAN
+ *  ditelan diam-diam: penyebab gagal simpan (mis. token Blob tidak valid)
+ *  harus sampai ke respons /api/sync sebagai persistError, supaya tidak
+ *  ada lagi sync yang mengaku "berhasil" padahal tidak tersimpan. */
+export async function saveBlobState(state: SyncState): Promise<{ ok: boolean; error?: string }> {
+  if (!isBlobConfigured()) return { ok: false, error: 'BLOB_READ_WRITE_TOKEN tidak ada di environment Vercel.' };
   try {
     await put(STATE_PATH, JSON.stringify(state), {
       access: 'public',
@@ -104,15 +107,15 @@ export async function saveBlobState(state: SyncState): Promise<boolean> {
       contentType: 'application/json',
       cacheControlMaxAge: 0,
     });
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message || e) };
   }
 }
 
-/** Simpan snapshot besar — hanya bila dataset berubah. True bila tersimpan. */
-export async function saveBlobSnapshot(ds: Dataset): Promise<boolean> {
-  if (!isBlobConfigured()) return false;
+/** Simpan snapshot besar — hanya bila dataset berubah. { ok, error }. */
+export async function saveBlobSnapshot(ds: Dataset): Promise<{ ok: boolean; error?: string }> {
+  if (!isBlobConfigured()) return { ok: false, error: 'BLOB_READ_WRITE_TOKEN tidak ada di environment Vercel.' };
   try {
     await put(SNAPSHOT_PATH, zlib.gzipSync(JSON.stringify(ds), { level: 9 }), {
       access: 'public',
@@ -120,8 +123,8 @@ export async function saveBlobSnapshot(ds: Dataset): Promise<boolean> {
       contentType: 'application/gzip',
       cacheControlMaxAge: 0,
     });
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message || e) };
   }
 }

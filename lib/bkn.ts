@@ -438,10 +438,14 @@ function seedInitialEntry(ds: Dataset): SyncHistoryEntry {
   };
 }
 
-export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta?: DatasetMeta; entry?: SyncHistoryEntry; source?: string; persisted?: boolean; persistence?: 'blob' | 'ephemeral' }> {
+export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta?: DatasetMeta; entry?: SyncHistoryEntry; source?: string; persisted?: boolean; persistError?: string; persistence?: 'blob' | 'ephemeral' }> {
   const now = new Date().toISOString();
   const persistence = getPersistence();
-  const prev = await getDataset();
+  // PENTING: bandingkan dengan dataset yang TERSIMPAN (file/Blob), bukan
+  // dengan cache memori — lihat getPersistedDataset(). Kalau memakai
+  // getDataset(), diff sync ke-2 akan 0 karena memori sudah berisi hasil
+  // sync ke-1 (bug 8 Des 2026).
+  const prev = await getPersistedDataset();
   // importedAt dataset yang sudah tersimpan di Blob (dibawa terus supaya
   // state kecil tidak menimpa info ini dengan null saat dataset tak berubah).
   const prevBlobState = await loadBlobState().catch(() => null);
@@ -486,8 +490,8 @@ export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta
       writeSnapshotFile(prev);
       // Catat kegagalan ke Blob juga — supaya "Terakhir dicek" maju dan
       // riwayat mencatat kegagalannya, bukan diam membeku di cek lama.
-      const persisted = await saveBlobState({ meta: prev.meta, history, snapshotImportedAt });
-      return { ok: false, error: msg, entry, persisted, persistence };
+      const saved = await saveBlobState({ meta: prev.meta, history, snapshotImportedAt });
+      return { ok: false, error: msg, entry, persisted: saved.ok, persistError: saved.error, persistence };
     }
     return { ok: false, error: msg, entry, persisted: false, persistence };
   }
@@ -529,12 +533,20 @@ export async function syncFromBkn(): Promise<{ ok: boolean; error?: string; meta
   // Vercel selesai — cron 200 OK tapi /api/status tetap di cek lama.
   // State kecil (meta+riwayat) ditulis SETIAP sync supaya "Terakhir dicek"
   // maju tiap jam; snapshot besar hanya bila dataset berubah.
+  // BUG 8 Des 2026: saveBlob* dulu menelan error put() (catch { return false }),
+  // jadi sync mengaku ok:true + persisted:false tanpa alasan. Sekarang
+  // alasan gagalnya dikembalikan sebagai persistError.
   let persisted = false;
+  let persistError: string | undefined;
   if (adaPerubahan || !prevReal) {
-    if (await saveBlobSnapshot(ds)) { persisted = true; snapshotImportedAt = now; }
+    const snap = await saveBlobSnapshot(ds);
+    if (snap.ok) { persisted = true; snapshotImportedAt = now; }
+    else persistError = snap.error;
   }
-  if (await saveBlobState({ meta, history, snapshotImportedAt })) persisted = true;
-  return { ok: true, meta, entry, source: origin, persisted, persistence };
+  const st = await saveBlobState({ meta, history, snapshotImportedAt });
+  if (st.ok) persisted = true;
+  else if (!persistError) persistError = st.error;
+  return { ok: true, meta, entry, source: origin, persisted, persistError, persistence };
 }
 
 /**
@@ -569,6 +581,46 @@ export function importSnapshot(
   globalThis.__myformasi = ds;
   writeSnapshotFile(ds);
   return { ok: true, meta };
+}
+
+/**
+ * Dataset yang BENAR-BENAR tersimpan (file snapshot / snapshot Blob) — TANPA
+ * cache memori instance. Dipakai syncFromBkn sebagai pembanding diff.
+ *
+ * BUG 8 Des 2026: syncFromBkn dulu memakai getDataset() sebagai `prev`.
+ * getDataset() mengembalikan globalThis.__myformasi bila instance masih
+ * hangat — dan syncFromBkn sendiri mengisi cache itu dengan dataset BARU
+ * di akhir tiap sync. Akibatnya sync pertama (Blob gagal tulis) memperbarui
+ * memori ke 30.695 formasi, lalu sync berikutnya membandingkan data live
+ * 30.695 dengan memori 30.695 → diff 0/0/0, status "no-change", banner
+ * "Data sudah yang terbaru dari BKN" — padahal dataset yang tersimpan
+ * masih 23.441. Diff harus selalu melawan data yang tersimpan, bukan
+ * melawan hasil sync sebelumnya di memori.
+ * Di sini hanya riwayat (history) yang di-overlay dari state Blob bila
+ * lebih baru — meta TIDAK di-overlay, supaya baris formasi dan meta
+ * (totalKebutuhan dsb.) tetap konsisten saat computeDiff.
+ */
+export async function getPersistedDataset(): Promise<Dataset> {
+  let base: Dataset | null = readSnapshotFile();
+  if (!base) return sampleDataset('Belum ada sync yang berhasil dari BKN.');
+  if (getPersistence() === 'blob') {
+    try {
+      const state: SyncState | null = await loadBlobState();
+      if (state) {
+        if (state.snapshotImportedAt && (!base.meta.importedAt || state.snapshotImportedAt > base.meta.importedAt)) {
+          const blobDs = await loadBlobSnapshot();
+          if (blobDs) base = blobDs;
+        }
+        const stateNewer = !base.meta.lastAttemptAt
+          || !state.meta.lastAttemptAt
+          || state.meta.lastAttemptAt >= base.meta.lastAttemptAt;
+        if (stateNewer && Array.isArray(state.history)) {
+          base = { ...base, history: state.history };
+        }
+      }
+    } catch { /* Blob gagal dibaca — pakai file bawaan, jangan matikan sync */ }
+  }
+  return base;
 }
 
 // Cache di memori + kapan terakhir revalidasi ke Blob (biar request yang

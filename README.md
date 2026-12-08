@@ -59,6 +59,8 @@ Supaya hasil sync tersimpan tahan lama, buat **Vercel Blob** (gratis, satu kali)
 
 Setelah itu setiap sync menyimpan state kecil (`myformasi/sync-state.json`: meta + riwayat, tiap sync) dan snapshot besar (`myformasi/snapshot.json.gz`, hanya bila dataset berubah) ke Blob. `/api/status` dan `/api/riwayat` mengembalikan `persistence: "blob"` dan `storageConfigured: true` bila sudah aktif; bila masih `"ephemeral"`, tab Analitik menampilkan peringatan bahwa hasil sync belum tersimpan — dan peringatan itu benar, bukan cron-nya yang rusak. Kalau peringatan "Cek otomatis belum berjalan" yang muncul (dan penyimpanan sudah `"blob"`), artinya cron-job.org belum dibuat atau belum memanggil /api/sync — data tidak akan terbarui sendiri sampai cron itu aktif.
 
+> **Catatan 8 Des 2026 — dua bug sync yang diperbaiki:** (1) diff sync dulu membandingkan data live dengan cache memori instance (yang sudah berisi hasil sync sebelumnya), sehingga sync ke-2 selalu dilaporkan "Tidak ada perubahan" dengan 0 baru/0 diubah walau dataset tersimpan masih lama — sekarang diff selalu melawan dataset yang tersimpan (file/Blob). (2) `saveBlobState`/`saveBlobSnapshot` dulu menelan error `put()` Blob, sehingga sync mengaku `ok:true` + `persisted:false` tanpa alasan — sekarang alasan gagalnya dikembalikan sebagai `persistError` di respons `/api/sync`, dan tombol "Sinkronkan Sekarang" menampilkan pesan jujur bila data tidak tersimpan. Kalau `persisted:false` padahal `storageConfigured:true`, baca `persistError`-nya: itulah penyebab sebenarnya (mis. token Blob tidak valid).
+
 Tombol "Sinkronkan Sekarang" di header juga bisa dipakai kapan saja untuk memperbarui data secara manual.
 
 ## Menjalankan lokal
