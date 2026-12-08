@@ -665,17 +665,17 @@ export default function Home() {
                     <div className="riwayat-head">
                       <div>
                         <h3>Riwayat pembaruan data</h3>
-                        <p className="note">Dicek otomatis tiap jam dengan SSCASN BKN — setiap pengecekan tercatat, termasuk yang tidak ada perubahan.</p>
+                        <p className="note">Dicek otomatis tiap jam dengan SSCASN BKN — hanya sinkron yang mengubah data yang ditampilkan di sini.</p>
                       </div>
                       {analitik.riwayat?.lastCheckedAt && (
                         <span className="riwayat-pill">Terakhir dicek {fmtRel(analitik.riwayat.lastCheckedAt)}{analitik.riwayat?.nextCheckAt ? ` · berikutnya ${new Date(analitik.riwayat.nextCheckAt).toLocaleString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB` : ''}</span>
                       )}
                     </div>
-                    {(analitik.riwayat?.history || []).length === 0 ? (
-                      <p className="note">Belum ada riwayat pengecekan. Tekan Sinkronkan Sekarang atau tunggu cek otomatis tiap jam.</p>
+                    {((analitik.riwayat?.history || []).filter((e: any) => e.status === 'ok' || e.status === 'initial').length === 0) ? (
+                      <p className="note">Belum ada perubahan data. Pengecekan otomatis tiap jam tetap berjalan — entri baru muncul di sini saat ada formasi baru, diubah, atau dihapus.</p>
                     ) : (
                       <div className="riwayat-list">
-                        {(analitik.riwayat.history || []).map((e: any, i: number) => (
+                        {(analitik.riwayat.history || []).filter((e: any) => e.status === 'ok' || e.status === 'initial').map((e: any, i: number) => (
                           <div key={`${e.checkedAt}-${i}`} className="riwayat-row">
                             <div className="riwayat-waktu">
                               <b>{fmtDate(e.checkedAt)} WIB</b>
