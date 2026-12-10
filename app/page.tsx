@@ -37,6 +37,12 @@ const fmtGajiRange = (mn: number | null, mx: number | null) => {
   }
   return fmtRp(mn);
 };
+// Gaji lengkap ala januy di drawer detail: Rp18.000.000 – 19.000.000
+const fmtGajiFull = (mn: number | null, mx: number | null) => {
+  if (mn == null) return '–';
+  if (mx != null && mx !== mn) return `Rp${mn.toLocaleString('id-ID')} – Rp${mx.toLocaleString('id-ID')}`;
+  return `Rp${mn.toLocaleString('id-ID')}`;
+};
 const fmtDate = (s: string | null) => { if (!s) return '–'; try { return new Date(s).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return s; } };
 // Waktu relatif Indonesia: "39 menit lalu", "2 jam lalu", "3 hari lalu"
 const fmtRel = (s: string | null) => {
@@ -232,17 +238,6 @@ export default function Home() {
       if (prev.length >= 4) return prev;
       return [...prev, f];
     });
-  }
-  // Tahapan jadwal pengadaan untuk drawer detail: cari seleksi yang
-  // cocok dengan pengadaan formasi (CPNS → CASN Nasional, dst.), buang
-  // duplikat antar-instansi, urutkan berdasarkan tanggal mulai.
-  function jadwalFor(f: Formasi) {
-    const kw = f.pengadaan === 'CPNS' ? 'Nasional' : f.pengadaan === 'PPPK Guru' ? 'Guru' : f.pengadaan === 'PPPK Teknis' ? 'Teknis' : '';
-    const rows = kw ? tahapan.filter((t: any) => String(t.seleksi).includes(kw)) : [];
-    const src = rows.length ? rows : tahapan;
-    const seen = new Set<string>();
-    return src.filter((t: any) => { const k = `${t.nama}|${t.mulai}|${t.selesai}`; if (seen.has(k)) return false; seen.add(k); return true; })
-      .sort((a: any, b: any) => (a.mulai < b.mulai ? -1 : 1));
   }
   // Label banding: bedakan formasi berjudul sama dengan lokasinya.
   /* Label tray dipendekkan jadi "No.1 Jabatan": lokasi lengkap (instansi |
@@ -910,41 +905,55 @@ export default function Home() {
 
       {detail && (
         <div className="drawer" onClick={() => setDetail(null)}>
-          <div className="drawer-in" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <button className="btn small" onClick={() => setDetail(null)}>← Kembali</button>
-              <button className="btn small" onClick={() => setDetail(null)}>Tutup ×</button>
+          <div className="drawer-in d-clean" onClick={(e) => e.stopPropagation()}>
+            <div className="d-top">
+              <button type="button" className="d-iconbtn" title="Salin tautan" aria-label="Salin tautan" onClick={() => { try { navigator.clipboard.writeText(window.location.href); } catch {} }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+              </button>
+              <button type="button" className="d-iconbtn" aria-label="Tutup" onClick={() => setDetail(null)}>×</button>
             </div>
-            <h2 style={{ marginTop: 12 }}>{detail.jabatan}</h2>
-            <p className="meta-line">{detail.instansi} · {detail.lokasi}</p>
-            <p><span className="badge badge-cpns">{detail.pengadaan}</span><span className="badge">{detail.jenis}</span>{detail.isSample && <span className="badge">CONTOH</span>}</p>
-            <div className="cols">
-              <div>Kebutuhan<b>{detail.kebutuhan}</b></div>
-              <div>Usia<b>{detail.usiaMin}–{detail.usiaMax} th</b></div>
-              <div>Penghasilan<b>{fmtGajiRange(detail.gajiMin, detail.gajiMax)} / bulan</b></div>
+            <p className="d-badges"><span className="badge badge-cpns">{detail.pengadaan}</span><span className="badge">{detail.jenis}</span>{detail.isSample && <span className="badge">CONTOH</span>}</p>
+            <h2>{detail.jabatan}</h2>
+            <p className="d-inst"><InstLogo instansi={detail.instansi} />{detail.instansi}</p>
+            <p><span className="d-loc">{detail.lokasi}</span></p>
+            <div className="d-stats">
+              <div><span>Kebutuhan</span><b>{detail.kebutuhan}</b></div>
+              <div><span>Rentang usia</span><b>{detail.usiaMin}–{detail.usiaMax} tahun</b></div>
+              <div><span>Butuh STR</span><b>{detail.butuhStr ? 'Ya' : 'Tidak'}</b></div>
+              <div className="wide"><span>Estimasi gaji</span><b>{fmtGajiFull(detail.gajiMin, detail.gajiMax)}</b><small>per bulan</small></div>
+              <div><span>Jenis formasi</span><b>{detail.jenis}</b></div>
             </div>
-            <h3>Tentang jabatan ini</h3><p>{detail.deskripsi || 'Deskripsi tidak tersedia di data BKN.'}</p>
-            <h3>Jurusan yang diterima ({detail.jurusan.length})</h3>
+            <div className="d-sec-head"><h3>Deskripsi pekerjaan</h3></div>
+            <p className="d-desc">{detail.deskripsi || 'Deskripsi tidak tersedia di data BKN.'}</p>
+            <div className="d-sec-head"><h3>Kualifikasi pendidikan</h3><span className="note">{detail.jurusan.length} jurusan</span></div>
             <p>{detail.jurusan.map((j) => <span key={j} className="chip">{j}</span>)}</p>
-            <h3>Ketentuan khusus</h3>
-            <p>{Object.entries(detail.ketentuan).map(([k, v]) => <span key={k} className="chip">{k}: {v}</span>)}{detail.butuhStr && <span className="chip">Butuh STR: Ya</span>}</p>
-            <h3>Pendidikan</h3>
-            <p>{detail.pendidikan.length ? detail.pendidikan.map((p) => <span key={p} className="chip">{p}</span>) : 'Lihat pengumuman resmi instansi.'}</p>
-            <h3>Persyaratan khusus</h3>
-            <ol>{detail.persyaratan.length ? detail.persyaratan.map((p, i) => <li key={i}>{p}</li>) : <li>Tidak ada persyaratan khusus di data BKN.</li>}</ol>
-            <h3>Dokumen yang diperlukan</h3>
-            <ol>{detail.dokumen.length ? detail.dokumen.map((p, i) => <li key={i}>{p}</li>) : <li>Lihat pengumuman resmi instansi.</li>}</ol>
-            <h3>Lokasi penempatan</h3><p>{detail.lokasi} ({detail.kebutuhan})</p>
-            <h3>Jadwal pengadaan</h3>
-            {(() => {
-              const jd = jadwalFor(detail);
-              if (!jd.length) return <p className="note">Jadwal belum tersedia di data BKN. <button type="button" className="btn-link" onClick={() => { setDetail(null); setTab('kalender'); }}>Lihat di Linimasa →</button></p>;
-              return <div className="jadwal-list">{jd.map((t: any, i: number) => <div className="jadwal-item" key={`${t.nama}-${t.mulai}`}><span className="jadwal-no" aria-hidden="true">{i + 1}</span><div><b>{t.nama}</b> — {fmtRentang(t.mulai, t.selesai)}</div></div>)}</div>;
-            })()}
-            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-              <button className="btn" onClick={() => { try { navigator.clipboard.writeText(window.location.href); } catch {} }}>Salin tautan</button>
-              <button className="btn" onClick={() => setFav(fav.includes(detail.id) ? fav.filter((x) => x !== detail.id) : [...fav, detail.id])}>{fav.includes(detail.id) ? '★ Tersimpan' : '☆ Tambah ke favorit'}</button>
+            {(Object.keys(detail.ketentuan).length > 0 || detail.butuhStr) && (
+              <>
+                <div className="d-sec-head"><h3>Ketentuan khusus</h3></div>
+                <p>{Object.entries(detail.ketentuan).map(([k, v]) => <span key={k} className="chip">{k}: {v}</span>)}{detail.butuhStr && <span className="chip">Butuh STR: Ya</span>}</p>
+              </>
+            )}
+            {detail.persyaratan.length > 0 && (
+              <>
+                <div className="d-sec-head"><h3>Persyaratan khusus</h3></div>
+                <div className="d-docs">{detail.persyaratan.map((p, i) => (
+                  <div className="d-doc" key={i}><span className="d-doc-no">{String(i + 1).padStart(2, '0')}</span><p>{p}</p></div>
+                ))}</div>
+              </>
+            )}
+            <div className="d-sec-head"><h3>Dokumen persyaratan</h3><span className="note">{detail.dokumen.length} dokumen</span></div>
+            {detail.dokumen.length ? (
+              <div className="d-docs">{detail.dokumen.map((p, i) => (
+                <div className="d-doc" key={i}><span className="d-doc-no">{String(i + 1).padStart(2, '0')}</span><p>{p}</p><span className="d-wajib">Wajib</span></div>
+              ))}</div>
+            ) : (
+              <p className="note">Lihat pengumuman resmi instansi.</p>
+            )}
+            <div className="d-actions">
+              <button type="button" className="btn d-fav" onClick={() => setFav(fav.includes(detail.id) ? fav.filter((x) => x !== detail.id) : [...fav, detail.id])}>{fav.includes(detail.id) ? '★ Tersimpan' : '☆ Tambah ke favorit'}</button>
+              <a className="btn d-sscasn" href="https://sscasn.bkn.go.id/daftar-formasi/" target="_blank" rel="noreferrer">Buka di SSCASN ↗</a>
             </div>
+            <p className="d-foot">Data dari SSCASN BKN per {meta ? fmtDate(meta.fetchedAt || meta.importedAt) : '–'} WIB. Estimasi gaji bukan angka final; pendaftaran hanya melalui portal SSCASN resmi.</p>
           </div>
         </div>
       )}

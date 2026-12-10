@@ -657,9 +657,38 @@ footer b { color: #fff; }
 .pill-btn:hover { border-color: #d97706; color: #92400e; }
 .cmp-panel { background: #fff7e6; border-color: #fcd34d; }
 
-/* Jadwal pengadaan di drawer: satu nomor per tahap (dot bernomor), bukan
-   penomoran ganda "1. 1." dari <ol> + nomor manual. */
-.jadwal-list { display: flex; flex-direction: column; gap: 0; margin: 8px 0; }
-.jadwal-item { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0 7px 2px; border-left: 2px solid #fde68a; margin-left: 13px; padding-left: 14px; position: relative; }
-.jadwal-item:last-child { border-left-color: transparent; }
-.jadwal-no { position: absolute; left: -14px; top: 6px; width: 26px; height: 26px; border-radius: 999px; background: #16233f; color: #fbbf24; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+/* Drawer detail bersih ala januy (8 Des 2026): tanpa Jadwal pengadaan —
+   seksi itu dihapus dari drawer atas permintaan user; jadwal lengkap
+   tetap ada di tab Linimasa. Judul sans tebal, grid statistik, dokumen
+   bernomor dengan badge Wajib, aksi menempel di bawah. */
+.d-clean { border-left: 0; padding: 20px 22px 0; display: flex; flex-direction: column; }
+.d-clean h2, .d-clean h3 { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+.d-top { display: flex; justify-content: flex-end; gap: 8px; }
+.d-iconbtn { width: 36px; height: 36px; border-radius: 10px; border: 1px solid #e5e7eb; background: #fff; cursor: pointer; font-size: 18px; line-height: 1; color: #374151; display: flex; align-items: center; justify-content: center; padding: 0; }
+.d-iconbtn:hover { background: #f9fafb; }
+.d-badges { margin: 14px 0 0; }
+.d-clean h2 { font-size: 24px; font-weight: 800; margin: 10px 0 12px; letter-spacing: -0.01em; color: #111827; }
+.d-inst { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; color: #111827; margin: 0; }
+.d-loc { display: inline-block; margin-top: 12px; background: #f3f4f6; border-radius: 8px; padding: 8px 12px; font-size: 13.5px; color: #374151; }
+.d-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; margin: 16px 0 4px; }
+.d-stats > div { padding: 12px 14px; border-bottom: 1px solid #e5e7eb; }
+.d-stats > div:nth-child(3n+2) { border-left: 1px solid #e5e7eb; border-right: 1px solid #e5e7eb; }
+.d-stats > div:nth-last-child(-n+2) { border-bottom: 0; }
+.d-stats .wide { grid-column: span 2; }
+.d-stats span { display: block; font-size: 12px; color: #6b7280; margin-bottom: 2px; }
+.d-stats b { font-size: 15px; color: #111827; }
+.d-stats small { display: block; font-size: 12px; color: #6b7280; font-weight: 400; }
+.d-sec-head { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 8px; }
+.d-sec-head h3 { font-size: 15px; font-weight: 700; margin: 0; color: #111827; }
+.d-desc { color: #374151; line-height: 1.65; font-size: 14px; margin: 0; }
+.d-doc { display: flex; gap: 12px; padding: 14px 0; border-top: 1px solid #f3f4f6; align-items: flex-start; }
+.d-doc-no { color: #6b7280; font-size: 13px; font-weight: 600; padding-top: 2px; flex-shrink: 0; }
+.d-doc p { flex: 1; margin: 0; font-size: 14px; line-height: 1.6; color: #1f2937; }
+.d-wajib { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-size: 11.5px; font-weight: 700; border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
+.d-actions { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 14px 0 10px; background: #fff; margin-top: auto; }
+.d-actions .btn { flex: 1; display: flex; align-items: center; justify-content: center; padding: 12px; border-radius: 10px; font-weight: 700; font-size: 14.5px; }
+.d-fav { background: #fff7e6 !important; border-color: #fcd34d !important; color: #92400e !important; }
+.d-fav:hover { background: #ffedd5 !important; }
+.d-sscasn { background: #111827 !important; border-color: #111827 !important; color: #fff !important; text-decoration: none; }
+.d-sscasn:hover { background: #1f2937 !important; }
+.d-foot { font-size: 12px; color: #6b7280; line-height: 1.5; margin: 0 0 16px; }
